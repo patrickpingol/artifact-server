@@ -68,7 +68,7 @@ import {
   type ReviewCommentsInspectorHandle,
 } from "./review-comments.tsx";
 import {CompareVersions, useVersionComparison} from "./review-comparison.tsx";
-import {ReviewPreview} from "./review-preview.tsx";
+import {UpdatingPreview} from "./updating-preview.tsx";
 import {ReviewProjectPicker} from "./review-project-picker.tsx";
 import {
   isSettingsPath,
@@ -1844,8 +1844,9 @@ function ArtifactReview({
                 title="Review target unavailable"
               />
             ) : (
-              <ReviewPreview
-                key={pageSave.pageId}
+              <UpdatingPreview
+                pageId={pageSave.pageId}
+                replacing={pageSave.replacing}
                 annotateModeActive={htmlAnnotateModeActive}
                 announceUpdateRef={pageSave.announceUpdateRef}
                 annotations={comments.annotations}

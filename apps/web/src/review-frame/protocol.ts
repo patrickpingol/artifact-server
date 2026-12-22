@@ -178,6 +178,11 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("as-review-ready"),
     v: versionSchema,
   }),
+  // The document has loaded and been painted, so it can replace the one before it.
+  z.object({
+    type: z.literal("as-review-drawn"),
+    v: versionSchema,
+  }),
   z.object({
     selection: selectionSchema.nullable(),
     type: z.literal("as-review-selection"),

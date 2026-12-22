@@ -1978,6 +1978,18 @@ select:focus-visible {
   position: relative;
 }
 
+.as-preview-layer {
+  display: contents;
+}
+
+/* The page an update replaces covers the new one until that one is drawn. */
+.as-preview-layer[data-outgoing="true"] {
+  display: block;
+  inset: 0;
+  position: absolute;
+  z-index: 1;
+}
+
 .as-artifact-frame {
   background: var(--as-surface);
   border: 0;

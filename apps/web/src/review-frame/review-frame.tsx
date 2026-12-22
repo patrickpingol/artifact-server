@@ -179,6 +179,19 @@ export function ReviewFrame(): React.ReactNode {
     };
   }, [send]);
 
+  // An iframe's load event does not bubble, so catch it on the way down. The
+  // second frame starts after the first one, which showed the document, is painted.
+  useEffect(() => {
+    const onLoad = (event: Event): void => {
+      if (!(event.target instanceof HTMLIFrameElement)) return;
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => send({type: "as-review-drawn", v: reviewProtocolVersion}));
+      });
+    };
+    document.addEventListener("load", onLoad, true);
+    return () => document.removeEventListener("load", onLoad, true);
+  }, [send]);
+
   // Only a generated Markdown document carries the link relay script. Any
   // other document's messages are ignored, and every relayed link is
   // revalidated here and again by the host before it is opened or selected.

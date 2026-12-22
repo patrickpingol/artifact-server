@@ -29,6 +29,7 @@ export function ReviewPreview({
   isLight,
   markdownSourceView,
   onAnnotateModeChange,
+  onDrawn,
   onMarkdownSourceViewChange,
   onOpenRawArtifact,
   onPageRequest,
@@ -51,6 +52,8 @@ export function ReviewPreview({
   readonly announceUpdateRef: RefObject<(() => void) | null>;
   readonly artifactName: string;
   readonly markdownSourceView: boolean;
+  /** An HTML page is on screen, or its error is. Other files do not report. */
+  readonly onDrawn: () => void;
   readonly onMarkdownSourceViewChange: (sourceView: boolean) => void;
   readonly onOpenRawArtifact: () => void;
   readonly onPageRequest: ((request: PageRequest) => Promise<PageResult>) | undefined;
@@ -121,6 +124,7 @@ export function ReviewPreview({
         bindings={bindings}
         entry={entry}
         key={`${renderedVersionId}:${entry.path}`}
+        onDrawn={onDrawn}
         onPageRequest={onPageRequest}
         plainCanvas={plainCanvas}
         projectId={projectId}
@@ -186,6 +190,7 @@ function HtmlPreview({
   artifactId,
   bindings,
   entry,
+  onDrawn,
   onPageRequest,
   plainCanvas,
   projectId,
@@ -197,6 +202,7 @@ function HtmlPreview({
   readonly artifactId: string;
   readonly bindings: ReviewFrameBindings;
   readonly entry: PreviewEntry;
+  readonly onDrawn: () => void;
   readonly onPageRequest: ((request: PageRequest) => Promise<PageResult>) | undefined;
   readonly plainCanvas: boolean;
   readonly projectId: string;
@@ -233,6 +239,7 @@ function HtmlPreview({
         setError(
           cause instanceof Error ? cause : new Error("Artifact preview failed."),
         );
+        onDrawn();
       } finally {
         if (current) setLoading(false);
       }
@@ -240,7 +247,7 @@ function HtmlPreview({
     return () => {
       current = false;
     };
-  }, [artifactId, attempt, entry.path, projectId, renderedVersionId]);
+  }, [artifactId, attempt, entry.path, onDrawn, projectId, renderedVersionId]);
 
   if (loading) {
     return (
@@ -271,6 +278,7 @@ function HtmlPreview({
     <ReviewDocumentFrame
       announceUpdateRef={announceUpdateRef}
       bindings={bindings}
+      onDrawn={onDrawn}
       onPageRequest={onPageRequest}
       plainCanvas={plainCanvas}
       previewDocument={previewDocument}
@@ -409,6 +417,13 @@ function NativeMediaPreview({
       ) : null}
     </div>
   );
+}
+
+/** Whether this selection shows an HTML page, which reports when it is drawn. */
+export function showsHtmlPage(version: ArtifactVersion, selectedPath: string | null): boolean {
+  const path = selectedPath ?? version.manifest.entryPath;
+  const entry = version.manifest.entries.find((candidate) => candidate.path === path);
+  return entry !== undefined && mediaTypeEssence(entry.mediaType) === "text/html";
 }
 
 function mediaTypeEssence(mediaType: string): string {

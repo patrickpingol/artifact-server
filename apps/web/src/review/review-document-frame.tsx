@@ -85,6 +85,7 @@ export function ReviewDocumentFrame({
   bindings,
   linkRelay = false,
   announceUpdateRef,
+  onDrawn,
   onOpenLink,
   onPageRequest,
   plainCanvas = false,
@@ -96,6 +97,8 @@ export function ReviewDocumentFrame({
   readonly linkRelay?: boolean;
   /** Set while an authored page is shown: tells it that a new version will replace it. */
   readonly announceUpdateRef?: RefObject<(() => void) | null>;
+  /** The document has loaded and been painted. */
+  readonly onDrawn?: () => void;
   readonly onOpenLink?: (link: ReviewLink) => void;
   /** Answers an authored page that asks to load, save or remember its data. */
   readonly onPageRequest?: ((request: PageRequest) => Promise<PageResult>) | undefined;
@@ -131,8 +134,10 @@ export function ReviewDocumentFrame({
 
   useEffect(() => {
     if (announceUpdateRef === undefined) return undefined;
-    announceUpdateRef.current = () => postToFrame({type: "as-review-page-update", v: reviewProtocolVersion});
-    return () => { announceUpdateRef.current = null; };
+    const announce = (): void => postToFrame({type: "as-review-page-update", v: reviewProtocolVersion});
+    announceUpdateRef.current = announce;
+    // The page that replaces this one may have set its own by now.
+    return () => { if (announceUpdateRef.current === announce) announceUpdateRef.current = null; };
   }, [announceUpdateRef, postToFrame]);
 
   useEffect(() => {
@@ -144,6 +149,10 @@ export function ReviewDocumentFrame({
       const message = parsed.data;
       if (message.type === "as-review-ready") {
         setFrameReady(true);
+        return;
+      }
+      if (message.type === "as-review-drawn") {
+        onDrawn?.();
         return;
       }
       if (message.type === "as-review-select") {
@@ -197,6 +206,7 @@ export function ReviewDocumentFrame({
     entryPath,
     linkRelay,
     onAnnotateModeChange,
+    onDrawn,
     onOpenLink,
     onPageRequest,
     onSelectAnnotation,

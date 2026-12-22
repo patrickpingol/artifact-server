@@ -35,6 +35,7 @@ The update below does not depend on how Review hears about a version, so push ca
 5. A page's own save does not reload it. If the save was merged with someone else's change to the page itself, the updated page now loads by itself, where Review used to offer it.
 6. If the selected file is not in the new version, its entry file is shown.
 7. A failed check changes nothing on screen. The next one tries again.
+8. An HTML page that an update replaces stays on screen, unable to act, until the new page is drawn or has taken 3 seconds. Other files show their loading state, as they do when opened.
 
 ## Handover
 
@@ -58,6 +59,7 @@ Message and field names, the notice's look, requirement IDs, and how the timer i
 - Page view and Review show a version published elsewhere without a reload. The address in Review names it.
 - A past version stays. Open comments, a comment being written and a failed save hold the update as described.
 - An unsaved tick and the scroll position survive an update through the handover, and the tick is then saved.
+- The old page stays on screen while the new one loads, saves nothing more, and gives way to a new version that fails or never finishes loading.
 - A page without handover code still updates. A nested frame cannot hand anything over, and an oversized value is ignored.
 - A hidden tab asks nothing, and asks at once when it returns.
 

@@ -50,6 +50,8 @@ export interface PageSave {
   /** Loads the updated page, or null while the one on screen is up to date. */
   readonly reload: (() => void) | null;
   readonly renderedVersionId: string | null;
+  /** Whether the open page replaced the one before it as an update. */
+  readonly replacing: boolean;
   readonly saving: boolean;
   /** Call right before an update replaces the open page. */
   readonly updating: () => void;
@@ -89,6 +91,7 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
   // An update is not a new visit, so a "Not now" carries over to the page it loads.
   const declined = useRef<{readonly artifactId: string | null; readonly pageId: number} | null>(null);
   const announceUpdateRef = useRef<(() => void) | null>(null);
+  const [updatedPageId, setUpdatedPageId] = useState<number | null>(null);
   const [handover] = useState(createPageHandover);
   const [saves, setSaves] = useState<SaveActivity>({changes: 0, pending: 0, unsavedPageId: null});
   const [prompt, setPrompt] = useState<{readonly resolve: (allowed: boolean) => void} | null>(null);
@@ -197,6 +200,7 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
     return await handover.ask(handoverTarget({artifactId, path: selectedPath, principalId, versionId}), announce);
   }, [artifactId, handover, principalId, selectedPath]);
   const updating = useCallback((): void => {
+    setUpdatedPageId(latest.current.pageId);
     const {current} = declined;
     if (current?.pageId === latest.current.pageId) declined.current = {...current, pageId: current.pageId + 1};
   }, []);
@@ -225,6 +229,7 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
     pageId,
     reload: outdated ? () => setPage((open) => loadedPage(open.id + 1, open.target)) : null,
     renderedVersionId,
+    replacing: updatedPageId !== null && updatedPageId + 1 === pageId,
     saving: saves.pending > 0,
     unsaved: saves.unsavedPageId === pageId,
     updating,

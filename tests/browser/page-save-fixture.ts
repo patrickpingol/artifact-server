@@ -35,8 +35,9 @@ export function htmlPage(path: string, html: string): TestSiteFile {
   return {bytes: new TextEncoder().encode(html), mediaType: "text/html; charset=utf-8", path};
 }
 
+/** The open page, or the one an update is loading. */
 export function artifactPage(page: Page) {
-  return page.frameLocator(".as-artifact-frame").frameLocator("iframe");
+  return page.frameLocator(".as-artifact-frame:not([inert] *)").frameLocator("iframe");
 }
 
 export function consentPrompt(page: Page) {

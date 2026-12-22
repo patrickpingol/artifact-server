@@ -108,6 +108,82 @@ test.describe("Artifact live update", () => {
     });
   });
 
+  test("PRV-009-B: the old page stays on screen until the new one is drawn", async ({browser}) => {
+    await withFixture(browser, async (fixture) => {
+      const {page} = fixture;
+      const first = await publishFiles(fixture, [tracker([])]);
+      await open(fixture, first, "page");
+      const content = artifactPage(page);
+      // Allow saving first, so that a late save would go through.
+      await content.getByLabel("Task 1", {exact: true}).check();
+      await page.clock.runFor(1_000);
+      await consentPrompt(page).getByRole("button", {name: "Allow saving"}).click();
+      await expect(content.locator("#status")).toHaveText("Saved");
+      const saved = (await savedVersions(fixture, first)).at(-1);
+      await mark(page);
+      const before = await page.screenshot();
+
+      const file = Promise.withResolvers<void>();
+      const image = Promise.withResolvers<void>();
+      const second = await publishFiles(fixture, [tracker(["Task 9"], '<img alt="" src="slow.png">')], {
+        previous: {...first, version: {...first.version, id: saved?.id ?? ""}},
+      });
+      await page.route(`**/versions/${second.version.id}/file?*`, async (route) => {
+        await file.promise;
+        await route.continue();
+      });
+      await page.route("**/slow.png", async (route) => {
+        await image.promise;
+        await route.abort();
+      });
+      await nextCheck(page, first.artifact.id);
+      const outgoing = page.locator("[inert] .as-artifact-frame");
+      await expect(outgoing).toHaveCount(1);
+      expect((await page.screenshot()).equals(before)).toBe(true);
+      const asked = page.waitForRequest("**/slow.png");
+      file.resolve();
+      await asked;
+      // The new page is there, but still loading behind the old one.
+      await expect(content.getByLabel("Task 9", {exact: true})).toBeChecked();
+      expect((await page.screenshot()).equals(before)).toBe(true);
+      // Nothing the old page still does is saved, because the new one took over.
+      await outgoing.contentFrame().frameLocator("iframe").getByLabel("Task 3", {exact: true}).dispatchEvent("click");
+      await page.clock.runFor(1_000);
+      expect(await savedVersions(fixture, first)).toHaveLength(3);
+      image.resolve();
+      await expect(outgoing).toHaveCount(0);
+      await expect(content.locator("html")).not.toHaveAttribute("data-marker");
+      expect((await page.screenshot()).equals(before)).toBe(false);
+    });
+  });
+
+  test("a new version that never finishes loading still replaces the old page", async ({browser}) => {
+    await withFixture(browser, async (fixture) => {
+      const {page} = fixture;
+      const first = await publishFiles(fixture, [tracker([])]);
+      await open(fixture, first, "page");
+      await page.route("**/slow.png", () => undefined);
+      await publishFiles(fixture, [tracker(["Task 9"], '<img alt="" src="slow.png">')], {previous: first});
+      await nextCheck(page, first.artifact.id);
+      await expect(artifactPage(page).getByLabel("Task 9", {exact: true})).toBeChecked();
+      await page.clock.runFor(3_000);
+      await expect(page.locator("[inert] .as-artifact-frame")).toHaveCount(0);
+    });
+  });
+
+  test("a new version that cannot be read shows its error", async ({browser}) => {
+    await withFixture(browser, async (fixture) => {
+      const {page} = fixture;
+      const first = await publishFiles(fixture, [tracker([])]);
+      await open(fixture, first, "page");
+      const second = await publishFiles(fixture, [tracker(["Task 9"])], {previous: first});
+      await page.route(`**/versions/${second.version.id}/file?*`, (route) => route.abort());
+      await nextCheck(page, first.artifact.id);
+      await expect(page.getByRole("heading", {name: "Preview unavailable"})).toBeVisible();
+      await expect(page.locator(".as-artifact-frame")).toHaveCount(0);
+    });
+  });
+
   test("PRV-009-F: a nested frame cannot hand anything over", async ({browser}) => {
     await withFixture(browser, async (fixture) => {
       const {page} = fixture;
