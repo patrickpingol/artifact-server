@@ -411,6 +411,8 @@ export interface HtmlVersionDraft {
   readonly expectedCurrentVersionId: string;
   readonly html: string;
   readonly idempotencyKey: string;
+  /** Who allowed this save. Another person's session must not publish it. */
+  readonly principalId: string;
   readonly projectId: string;
   readonly routingMode: "static" | "spa";
 }
@@ -751,6 +753,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The browser's session now belongs to someone other than the person who allowed the save. */
+export const principalChangedCode = "PRINCIPAL_CHANGED";
+
 function readCsrfToken(): string {
   for (const candidate of document.cookie.split(";")) {
     const [rawName, ...rawValue] = candidate.trim().split("=");
@@ -792,10 +797,10 @@ async function parseFailure(response: Response): Promise<ApiError> {
   );
 }
 
-function mutationHeaders(idempotencyKey?: string): Headers {
+function mutationHeaders(idempotencyKey?: string, csrfToken = readCsrfToken()): Headers {
   const headers = new Headers({
     "Content-Type": "application/json",
-    "X-CSRF-Token": readCsrfToken(),
+    "X-CSRF-Token": csrfToken,
   });
   if (idempotencyKey !== undefined) {
     headers.set("Idempotency-Key", idempotencyKey);
@@ -899,6 +904,13 @@ function notifySessionExpiry(response: Response): void {
 
 /** Publish through the staged upload API with the browser session. */
 async function publishHtmlVersion(draft: HtmlVersionDraft): Promise<ArtifactState> {
+  // The server ties this token to one session, so using it throughout refuses
+  // the rest of the save if someone else signs in after the check below.
+  const csrfToken = readCsrfToken();
+  const {principal} = await request(sessionSchema, "/api/v1/session", undefined, "throw");
+  if (principal.id !== draft.principalId) {
+    throw new ApiError(principalChangedCode, "Someone else signed in. The page was not saved.", 403);
+  }
   const bytes = new TextEncoder().encode(draft.html);
   const upload = await request(createdUploadSchema, "/api/v1/uploads", {
     body: JSON.stringify({
@@ -912,12 +924,12 @@ async function publishHtmlVersion(draft: HtmlVersionDraft): Promise<ArtifactStat
       projectId: draft.projectId,
       routingMode: draft.routingMode,
     }),
-    headers: mutationHeaders(),
+    headers: mutationHeaders(undefined, csrfToken),
     method: "POST",
   }, "throw");
   // A proxy can hand out another origin; the session cookie belongs to this one.
   const uploadUrl = new URL(upload.files[0].uploadUrl);
-  const uploadHeaders = mutationHeaders();
+  const uploadHeaders = mutationHeaders(undefined, csrfToken);
   uploadHeaders.set("Content-Type", draft.entry.mediaType);
   await request(uploadedFileSchema, `${uploadUrl.pathname}${uploadUrl.search}`, {
     body: bytes,
@@ -935,7 +947,7 @@ async function publishHtmlVersion(draft: HtmlVersionDraft): Promise<ArtifactStat
           kind: "new_version",
         },
       }),
-      headers: mutationHeaders(draft.idempotencyKey),
+      headers: mutationHeaders(draft.idempotencyKey, csrfToken),
       method: "POST",
     },
     "throw",

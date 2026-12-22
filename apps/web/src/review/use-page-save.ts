@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 
-import {api, ApiError, type ArtifactState} from "@/api/client";
+import {api, ApiError, principalChangedCode, type ArtifactState} from "@/api/client";
 import type {PageRequest, PageResult} from "@/review-frame/page-protocol";
 import {createPageSaveSession} from "./page-save.ts";
 import {pageSaveStorage, type PageSaveStorage} from "./page-save-storage.ts";
@@ -39,10 +39,12 @@ export interface PageSave {
   readonly turnOff: (() => void) | null;
 }
 
-export function usePageSave({canManage, currentVersionId, onSaved, principalId, projectId, renewSession, target}: {
+export function usePageSave({canManage, currentVersionId, onPrincipalChanged, onSaved, principalId, projectId, renewSession, target}: {
   readonly canManage: boolean;
   /** The artifact's current version, or null while the selection is loading. */
   readonly currentVersionId: string | null;
+  /** Someone else signed in, so Review must start again for them. */
+  readonly onPrincipalChanged: () => void;
   /** Refresh Review; `follow` moves the open page to the saved version, if it is still open. */
   readonly onSaved: (state: ArtifactState, follow: () => boolean) => Promise<void>;
   readonly principalId: string;
@@ -82,8 +84,8 @@ export function usePageSave({canManage, currentVersionId, onSaved, principalId, 
     };
   }, [artifactId, principalId]);
 
-  const latest = useRef({onSaved, pageId, renewSession});
-  latest.current = {onSaved, pageId, renewSession};
+  const latest = useRef({onPrincipalChanged, onSaved, pageId, renewSession});
+  latest.current = {onPrincipalChanged, onSaved, pageId, renewSession};
 
   const onPageRequest = useMemo(() => {
     if (artifactId === null || renderedVersionId === null || openedCurrent === null || storage === null) {
@@ -95,6 +97,7 @@ export function usePageSave({canManage, currentVersionId, onSaved, principalId, 
         return await run();
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 401) await latest.current.renewSession();
+        if (cause instanceof ApiError && cause.code === principalChangedCode) latest.current.onPrincipalChanged();
         throw cause;
       }
     };
@@ -124,6 +127,7 @@ export function usePageSave({canManage, currentVersionId, onSaved, principalId, 
             expectedCurrentVersionId: current.version.id,
             html,
             idempotencyKey: crypto.randomUUID(),
+            principalId,
             projectId,
             routingMode: current.manifest.routingMode,
           });
@@ -138,7 +142,7 @@ export function usePageSave({canManage, currentVersionId, onSaved, principalId, 
       if (canManage && openedCurrent) usedPageId.current = pageId;
       return answerPage(request);
     };
-  }, [artifactId, canManage, openedCurrent, pageId, projectId, renderedVersionId, storage]);
+  }, [artifactId, canManage, openedCurrent, pageId, principalId, projectId, renderedVersionId, storage]);
 
   const answer = useCallback((allowed: boolean): void => {
     prompt?.resolve(allowed);

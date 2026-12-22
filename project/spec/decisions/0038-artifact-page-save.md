@@ -63,6 +63,14 @@ owner's session is renewed in place. A team member gets a notice with a
 sign-in link that opens in a new tab. If a different person signs in, Review
 starts again.
 
+### A save belongs to the person who allowed it
+
+Someone else can sign in from another tab without the page noticing. Before
+each save the shell checks who is signed in. If that changed, it publishes
+nothing and Review starts again. One CSRF token, which the server ties to a
+single session, covers the whole save, so a sign-in after the check makes the
+server refuse the rest.
+
 ### The page can be older than the version it saved
 
 After a merged save, the stored page has the other author's changes but the

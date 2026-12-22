@@ -332,6 +332,7 @@ export function ReviewApp() {
   return (
     <ArtifactReview
       onCreateProject={createProject}
+      onPrincipalChanged={() => void bootstrap()}
       onThemeChange={() => setTheme((current) => current === "moon" ? "dawn" : "moon")}
       pageInUseRef={pageInUseRef}
       projects={projects}
@@ -345,6 +346,7 @@ export function ReviewApp() {
 
 function ArtifactReview({
   onCreateProject,
+  onPrincipalChanged,
   onThemeChange,
   pageInUseRef,
   projects,
@@ -354,6 +356,7 @@ function ArtifactReview({
   theme,
 }: {
   readonly onCreateProject: (name: string) => Promise<Project>;
+  readonly onPrincipalChanged: () => void;
   readonly onThemeChange: () => void;
   readonly pageInUseRef: RefObject<() => boolean>;
   readonly projects: readonly Project[];
@@ -863,6 +866,7 @@ function ArtifactReview({
   const pageSave = usePageSave({
     canManage: canManageArtifacts,
     currentVersionId: selectedVersion === null ? null : details?.artifact.currentVersionId ?? null,
+    onPrincipalChanged,
     onSaved: followSavedPage,
     principalId: session.principal.id,
     projectId,

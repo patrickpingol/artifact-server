@@ -358,6 +358,36 @@ test.describe("Artifact page save", () => {
     });
   });
 
+  test("PRV-007-F: a page cannot save as another person who signed in from a different tab", async ({browser}) => {
+    await withFixture(browser, async (fixture) => {
+      const {page} = fixture;
+      const published = await publishFiles(fixture, [tracker([])], {mode: "interact"});
+      await openReview(fixture, published);
+      const content = artifactPage(page);
+      await content.getByLabel("Task 1", {exact: true}).check();
+      await consentPrompt(page).getByRole("button", {name: "Allow saving"}).click();
+      await expect(content.locator("#status")).toHaveText("Saved");
+      await page.route("**/api/v1/session", async (route) => {
+        const response = await route.fetch();
+        const session = z.looseObject({principal: z.looseObject({id: z.string()})}).parse(await response.json());
+        await route.fulfill({
+          json: {...session, principal: {...session.principal, id: "member_someone_else"}},
+          response,
+        });
+      });
+      const restarted = page.waitForResponse((response) => response.url().endsWith("/auth/context"), {timeout: 10_000});
+      await content.getByLabel("Task 2", {exact: true}).check();
+      await restarted;
+      // Review opened again for the other person, who has not allowed saving.
+      await expect(content.locator("#status")).toHaveText("Ready");
+      await expect(content.getByLabel("Task 2", {exact: true})).not.toBeChecked();
+      expect(await savedVersions(fixture, published)).toHaveLength(2);
+      await content.getByLabel("Task 3", {exact: true}).check();
+      await expect(consentPrompt(page)).toBeVisible();
+      expect(await storedTicks(fixture, published)).toEqual(["Task 1"]);
+    });
+  });
+
   test("a save that lands while a comment is being written leaves the comment open", async ({browser}) => {
     await withFixture(browser, async (fixture) => {
       const {page} = fixture;
