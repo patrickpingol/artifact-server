@@ -1,6 +1,6 @@
 # Artifact page view
 
-**Status:** Approved 2026-12-22. Built and not yet deployed. Recorded as PRV-008 and [decision 0039](./decisions/0039-artifact-page-view.md). Extends [artifact page save](./artifact-page-save-spec.md).
+**Status:** Approved 2026-12-22. Built and deployed 2026-12-23. Recorded as PRV-008 and [decision 0039](./decisions/0039-artifact-page-view.md). Extends [artifact page save](./artifact-page-save-spec.md).
 
 ## Why
 
