@@ -1367,7 +1367,7 @@ test.describe("Artifact Server frontend MVP", () => {
       await fixture.page.getByRole("button", {name: /Public fixture/u}).click();
       const [publicPage] = await Promise.all([
         fixture.context.waitForEvent("page"),
-        fixture.page.getByRole("button", {name: "Open raw artifact"}).click(),
+        fixture.page.getByRole("button", {name: "Open in a new tab"}).click(),
       ]);
       await expect(publicPage.locator("body")).toContainText("public browser content");
       await publicPage.close();
@@ -1375,7 +1375,7 @@ test.describe("Artifact Server frontend MVP", () => {
       await fixture.page.getByRole("button", {name: /Private fixture/u}).click();
       const [privatePage] = await Promise.all([
         fixture.context.waitForEvent("page"),
-        fixture.page.getByRole("button", {name: "Open raw artifact"}).click(),
+        fixture.page.getByRole("button", {name: "Open in a new tab"}).click(),
       ]);
       await expect(privatePage.locator("body")).toContainText("private browser content");
       await privatePage.close();

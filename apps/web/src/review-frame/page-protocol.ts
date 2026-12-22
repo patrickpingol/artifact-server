@@ -38,7 +38,8 @@ const pageRequestBase = {
 export type PageRequest =
   | {type: "artifact-page"; v: 1; id: string; op: "load"}
   | {type: "artifact-page"; v: 1; id: string; op: "save"; stateJson: string}
-  | {type: "artifact-page"; v: 1; id: string; op: "remember"; valueJson: string};
+  | {type: "artifact-page"; v: 1; id: string; op: "remember"; valueJson: string}
+  | {type: "artifact-page"; v: 1; id: string; op: "handover"; valueJson: string};
 
 export const pageRequestSchema: z.ZodType<PageRequest> = z.discriminatedUnion("op", [
   z.object({...pageRequestBase, op: z.literal("load")}).strict(),
@@ -52,11 +53,18 @@ export const pageRequestSchema: z.ZodType<PageRequest> = z.discriminatedUnion("o
     op: z.literal("remember"),
     valueJson: jsonTextSchema(pageMemoryByteLimit),
   }).strict(),
+  z.object({
+    ...pageRequestBase,
+    op: z.literal("handover"),
+    valueJson: jsonTextSchema(pageStateByteLimit),
+  }).strict(),
 ]);
 
 const pageResultSchema = z.discriminatedUnion("status", [
   z.object({
     canSave: z.boolean(),
+    /** What the page this one replaced handed over, or null. */
+    handoverJson: z.string().nullable(),
     rememberedJson: z.string().nullable(),
     status: z.literal("ready"),
   }).strict(),
@@ -80,3 +88,6 @@ export const pageReplySchema = z.object({
 }).strict();
 
 export type PageReply = z.infer<typeof pageReplySchema>;
+
+/** Tells a page that a new version is about to replace it. */
+export const pageUpdateNotice = {type: "artifact-page-update", v: 1} as const;

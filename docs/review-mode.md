@@ -76,7 +76,7 @@ Mode selection changes HTML Review interaction only. It does not change artifact
 
 ## Let a page save its own data
 
-A single-file HTML artifact can save what people change in it, such as the ticked boxes of a tracker. Each save publishes a new version, and the page stays in place. It works in Review, for a signed-in person who can manage the artifact, when the page was opened at the current version. The raw artifact link cannot save.
+A single-file HTML artifact can save what people change in it, such as the ticked boxes of a tracker. Each save publishes a new version, and the page stays in place. It works in Review, for a signed-in person who can manage the artifact, when the page was opened at the current version. It also works in the page view below. The raw artifact link cannot save.
 
 Keep the data as JSON in one state block, with exactly this opening tag and only once in the file:
 
@@ -86,9 +86,25 @@ Keep the data as JSON in one state block, with exactly this opening tag and only
 
 A save replaces the JSON in that block. Everything else in the file stays the same. The file must be valid UTF-8 without a byte order mark.
 
-On the first save, Review asks: "Let this page save changes to this artifact as you?" The answer is kept for that person and artifact in that browser. To withdraw it, open **Details** and select **Turn off** beside **Page saving**. After **Not now**, the page is asked again when it is next loaded.
+On the first save, Review asks: "Let this page save changes to this artifact as you?" The answer is kept for that person and artifact in that browser. To withdraw it, open **Details** and select **Turn off** beside **Page saving**. After **Not now**, the page is asked again when you next open it.
 
-Comments stay with the version they were written on. If a save lands while you are writing one, Review moves to the new version after you post or cancel it. If someone else changed the page itself while you had it open, Review offers to show the updated page after your changes are saved.
+Comments stay with the version they were written on. If a save lands while you are writing one, Review moves to the new version after you post or cancel it. If someone else changed the page itself while you had it open, the updated page is shown after your changes are saved.
+
+### Open the page on its own
+
+In Review, select **Open in a new tab** at the bottom of the preview. When the page has contacted Review to load or save its data and you can save it, it opens in its page view: only the page, with no Review controls or comments, and saving still works. Every other page opens as the raw artifact.
+
+The page view's address is `/review?project=prj_example&artifact=art_example&view=page`. It names no version, so it always opens the current one and is safe to bookmark. People need the same access as in Review. Someone who cannot save sees the page, and its `load` request is answered with `canSave: false`.
+
+Allowing or turning off page saving applies to Review and the page view together. The page runs in the same sandbox as in Review, so its own browser storage, pop-ups and form submissions stay blocked.
+
+### Updates while the page is open
+
+An artifact opened at its current version shows a new version by itself, in Review and in the page view, usually within 7 seconds of its publication. A hidden tab updates when you return to it. A past version you opened stays open.
+
+The update waits while a save is in progress, a comment is being written or a dialog is open. Review shows **A new version is available** with a **Show it** button instead when the version on screen has open comments, or when a change on the page could not be saved and the page did not hand it over.
+
+An update loads the page again. Before it does, Review posts `{type: "artifact-page-update", v: 1}` to a page that has sent it a request. The page has 500 milliseconds to answer with `handover` and whatever it wants to keep, such as unsaved changes and its scroll position. The new page receives that text once, as `handoverJson` in the answer to `load`. It stays in the browser tab and publishes nothing by itself. A page without this code still updates, but it loses its scroll position, text typed into it and any change it has not sent yet. Markdown files and other documents start at the top again, and a video starts over.
 
 ### Messages
 
@@ -99,15 +115,16 @@ The page posts a request to `parent` with `{type: "artifact-page", v: 1, id, op}
 | `load` | None | Ask whether saving is possible and get this viewer's remembered data. |
 | `save` | `stateJson`, up to 256 KiB of JSON | Publish the state as a new version. |
 | `remember` | `valueJson`, up to 4 KiB of JSON | Keep a viewer's choice, such as a filter, in this browser. It creates no version. |
+| `handover` | `valueJson`, up to 256 KiB of JSON | Answer `artifact-page-update` with what the page that replaces this one should get. |
 
 Send one save at a time and wait for its answer. A save sent before the page has seen a `conflict` is answered with `conflict` too.
 
-Review answers with `{type: "artifact-page-reply", v: 1, id, result}`. A page opened outside Review gets no answer.
+Review answers with `{type: "artifact-page-reply", v: 1, id, result}`. A page opened as a raw artifact gets no answer.
 
 | `result.status` | Other fields | Meaning |
 | --- | --- | --- |
-| `ready` | `canSave`, `rememberedJson` or `null` | The answer to `load`. |
-| `remembered` | None | The choice is stored. |
+| `ready` | `canSave`, `rememberedJson` or `null`, `handoverJson` or `null` | The answer to `load`. |
+| `remembered` | None | The choice or handover is received. |
 | `saved` | `versionNumber` | The new version is current. |
 | `conflict` | `stateJson` | Someone else published first. Nothing was saved. Apply the unsaved changes to this newer state and save again. |
 | `refused` | `reason` | `declined`, `not_allowed`, `past_version`, or `unsupported` when the artifact has several files or no valid state block. |
@@ -115,7 +132,7 @@ Review answers with `{type: "artifact-page-reply", v: 1, id, result}`. A page op
 
 ### Example
 
-This page saves half a second after the last tick, merges its unsaved ticks after a conflict, and remembers its filter.
+This page saves half a second after the last tick, merges its unsaved ticks after a conflict, remembers its filter, and keeps unsaved ticks and its scroll position across an update.
 
 ```html
 <!doctype html>
@@ -140,7 +157,12 @@ This page saves half a second after the last tick, merges its unsaved ticks afte
     parent.postMessage({type: "artifact-page", v: 1, id, ...request}, "*");
   });
   addEventListener("message", ({data, source}) => {
-    if (source !== parent || data?.type !== "artifact-page-reply" || data.v !== 1) return;
+    if (source !== parent || data?.v !== 1) return;
+    if (data.type === "artifact-page-update") {
+      const kept = {scroll: document.documentElement.scrollTop, unsaved: [...unsaved]};
+      void ask({op: "handover", valueJson: JSON.stringify(kept)});
+    }
+    if (data.type !== "artifact-page-reply") return;
     waiting.get(data.id)?.(data.result);
     waiting.delete(data.id);
   });
@@ -200,10 +222,15 @@ This page saves half a second after the last tick, merges its unsaved ticks afte
     void ask({op: "remember", valueJson: JSON.stringify({filter: filter.value})});
   });
   render();
-  void ask({op: "load"}).then(({canSave, rememberedJson}) => {
+  void ask({op: "load"}).then(({canSave, handoverJson, rememberedJson}) => {
     filter.value = JSON.parse(rememberedJson ?? "{}").filter ?? "all";
     status.textContent = canSave ? "Ready" : "Read only";
+    const kept = JSON.parse(handoverJson ?? "null");
+    for (const [task, ticked] of kept?.unsaved ?? []) unsaved.set(task, ticked);
+    apply(unsaved);
     render();
+    if (kept) document.documentElement.scrollTop = kept.scroll;
+    if (unsaved.size > 0) schedule();
   });
 </script>
 </html>

@@ -580,7 +580,7 @@ function parseInput<Schema extends z.ZodType>(
  * Register the review tools while a WebMCP-capable browser and the user's
  * toggle both allow it; unregister by aborting on disable or unmount.
  */
-export function useWebmcp(ref: BindingsRef): void {
+export function useWebmcp(ref: BindingsRef, available = true): void {
   const [enabled, setEnabled] = useState(webmcpEnabled);
   useEffect(() => {
     const follow = (): void => setEnabled(webmcpEnabled());
@@ -592,7 +592,7 @@ export function useWebmcp(ref: BindingsRef): void {
     };
   }, []);
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled || !available) return undefined;
     const modelContext = readModelContext();
     if (modelContext === null) return undefined;
     const registration = new AbortController();
@@ -606,7 +606,7 @@ export function useWebmcp(ref: BindingsRef): void {
       }
     }
     return () => registration.abort();
-  }, [enabled, ref]);
+  }, [available, enabled, ref]);
 }
 
 /** The per-user browser-agent preference shown on the WebMCP settings page. */

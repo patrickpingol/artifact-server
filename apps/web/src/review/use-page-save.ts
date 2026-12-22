@@ -1,7 +1,8 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {type RefObject, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
 import {api, ApiError, principalChangedCode, type ArtifactState} from "@/api/client";
 import type {PageRequest, PageResult} from "@/review-frame/page-protocol";
+import {createPageHandover, handoverTarget} from "./page-handover.ts";
 import {createPageSaveSession} from "./page-save.ts";
 import {pageSaveStorage, type PageSaveStorage} from "./page-save-storage.ts";
 
@@ -24,9 +25,23 @@ interface LoadedPage {
   readonly outdated: boolean;
 }
 
+interface SaveActivity {
+  readonly changes: number;
+  readonly pending: number;
+  readonly unsavedPageId: number | null;
+}
+
 export interface PageSave {
+  /** Changes whenever a save starts or ends. */
+  readonly activity: number;
+  /** Set by the preview while it can tell the open page about an update. */
+  readonly announceUpdateRef: RefObject<(() => void) | null>;
   readonly answer: (allowed: boolean) => void;
   readonly asking: boolean;
+  /** Whether the page was opened at the current version, so it follows new ones. */
+  readonly following: boolean;
+  /** Let the open page keep something for this version; false when it keeps nothing. */
+  readonly handOver: (versionId: string) => Promise<boolean>;
   /** Whether the open page uses saving, so closing it could lose a change. */
   readonly inUse: () => boolean;
   readonly onPageRequest: ((request: PageRequest) => Promise<PageResult>) | undefined;
@@ -35,6 +50,11 @@ export interface PageSave {
   /** Loads the updated page, or null while the one on screen is up to date. */
   readonly reload: (() => void) | null;
   readonly renderedVersionId: string | null;
+  readonly saving: boolean;
+  /** Call right before an update replaces the open page. */
+  readonly updating: () => void;
+  /** Whether the open page's last change was declined or failed to save. */
+  readonly unsaved: boolean;
   /** Ends saving for this person and artifact, or null when it is not allowed. */
   readonly turnOff: (() => void) | null;
 }
@@ -62,9 +82,15 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
   }
   if (page !== storedPage) setPage(page);
 
-  const {artifactId} = target;
+  const {artifactId, path: selectedPath} = target;
   const {id: pageId, openedCurrent, outdated, renderedVersionId} = page;
   const usedPageId = useRef<number | null>(null);
+  const contactedPageId = useRef<number | null>(null);
+  // An update is not a new visit, so a "Not now" carries over to the page it loads.
+  const declined = useRef<{readonly artifactId: string | null; readonly pageId: number} | null>(null);
+  const announceUpdateRef = useRef<(() => void) | null>(null);
+  const [handover] = useState(createPageHandover);
+  const [saves, setSaves] = useState<SaveActivity>({changes: 0, pending: 0, unsavedPageId: null});
   const [prompt, setPrompt] = useState<{readonly resolve: (allowed: boolean) => void} | null>(null);
   const [, setConsentChanges] = useState(0);
   const storage = useMemo((): PageSaveStorage | null => {
@@ -102,7 +128,10 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
       }
     };
     const answerPage = createPageSaveSession({
+      alreadyDeclined: declined.current?.pageId === pageId && declined.current.artifactId === artifactId,
       canManage,
+      handover: {receive: (valueJson) => handover.receive(valueJson), take: () =>
+        handover.take(handoverTarget({artifactId, path: selectedPath, principalId, versionId: renderedVersionId}))},
       isCurrent: openedCurrent,
       openedVersionId: renderedVersionId,
       ports: {
@@ -138,11 +167,39 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
       },
       storage,
     });
-    return (request: PageRequest): Promise<PageResult> => {
+    return async (request: PageRequest): Promise<PageResult> => {
+      contactedPageId.current = pageId;
       if (canManage && openedCurrent) usedPageId.current = pageId;
-      return answerPage(request);
+      if (request.op !== "save") return await answerPage(request);
+      setSaves((current) => ({...current, changes: current.changes + 1, pending: current.pending + 1}));
+      let unsaved = true;
+      try {
+        const result = await answerPage(request);
+        const refused = result.status === "refused" && result.reason === "declined";
+        if (refused) declined.current = {artifactId, pageId};
+        unsaved = refused || result.status === "failed";
+        return result;
+      } finally {
+        setSaves((current) => ({
+          changes: current.changes + 1,
+          pending: current.pending - 1,
+          unsavedPageId: unsaved ? pageId : null,
+        }));
+      }
     };
-  }, [artifactId, canManage, openedCurrent, pageId, principalId, projectId, renderedVersionId, storage]);
+  }, [artifactId, canManage, handover, openedCurrent, pageId, principalId, projectId, renderedVersionId, selectedPath, storage]);
+
+  const handOver = useCallback(async (versionId: string): Promise<boolean> => {
+    const announce = announceUpdateRef.current;
+    // A page that never contacted Review has nothing to answer with.
+    if (announce === null || contactedPageId.current !== latest.current.pageId
+      || artifactId === null) return false;
+    return await handover.ask(handoverTarget({artifactId, path: selectedPath, principalId, versionId}), announce);
+  }, [artifactId, handover, principalId, selectedPath]);
+  const updating = useCallback((): void => {
+    const {current} = declined;
+    if (current?.pageId === latest.current.pageId) declined.current = {...current, pageId: current.pageId + 1};
+  }, []);
 
   const answer = useCallback((allowed: boolean): void => {
     prompt?.resolve(allowed);
@@ -157,13 +214,20 @@ export function usePageSave({canManage, currentVersionId, onPrincipalChanged, on
   }, [pageId]);
 
   return {
+    activity: saves.changes,
+    announceUpdateRef,
     answer,
     asking: prompt !== null,
+    following: openedCurrent === true,
+    handOver,
     inUse: () => usedPageId.current === latest.current.pageId,
     onPageRequest,
     pageId,
     reload: outdated ? () => setPage((open) => loadedPage(open.id + 1, open.target)) : null,
     renderedVersionId,
+    saving: saves.pending > 0,
+    unsaved: saves.unsavedPageId === pageId,
+    updating,
     turnOff: storage?.consent() === true ? () => storage.setConsent(false) : null,
   };
 }

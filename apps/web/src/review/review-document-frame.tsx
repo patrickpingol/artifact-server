@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLinkIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
@@ -84,17 +84,23 @@ export async function versionLeaseBase(
 export function ReviewDocumentFrame({
   bindings,
   linkRelay = false,
+  announceUpdateRef,
   onOpenLink,
   onPageRequest,
+  plainCanvas = false,
   previewDocument,
   suspended = false,
   title,
 }: {
   readonly bindings: ReviewFrameBindings;
   readonly linkRelay?: boolean;
+  /** Set while an authored page is shown: tells it that a new version will replace it. */
+  readonly announceUpdateRef?: RefObject<(() => void) | null>;
   readonly onOpenLink?: (link: ReviewLink) => void;
   /** Answers an authored page that asks to load, save or remember its data. */
   readonly onPageRequest?: ((request: PageRequest) => Promise<PageResult>) | undefined;
+  /** Show a page without a background on white, as a browser would, not on Review's surface. */
+  readonly plainCanvas?: boolean;
   readonly previewDocument: PreviewDocument | null;
   readonly suspended?: boolean;
   readonly title: string;
@@ -122,6 +128,12 @@ export function ReviewDocumentFrame({
     if (frame === null || frame === undefined) return;
     frame.postMessage(message, window.location.origin);
   }, []);
+
+  useEffect(() => {
+    if (announceUpdateRef === undefined) return undefined;
+    announceUpdateRef.current = () => postToFrame({type: "as-review-page-update", v: reviewProtocolVersion});
+    return () => { announceUpdateRef.current = null; };
+  }, [announceUpdateRef, postToFrame]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<unknown>): void => {
@@ -207,14 +219,14 @@ export function ReviewDocumentFrame({
       isLight,
       linkRelay,
       readOnly,
-      themeTokens: reviewThemeTokens(),
+      themeTokens: reviewThemeTokens(plainCanvas),
       type: "as-review-init",
       v: reviewProtocolVersion,
     });
     if (selectedThreadId !== null) {
       postToFrame({threadId: selectedThreadId, type: "as-review-focus", v: reviewProtocolVersion});
     }
-  }, [active, annotations, frameReady, isLight, linkRelay, postToFrame, previewDocument, readOnly, selectedThreadId]);
+  }, [active, annotations, frameReady, isLight, linkRelay, plainCanvas, postToFrame, previewDocument, readOnly, selectedThreadId]);
 
   useEffect(() => {
     if (!initialisedRef.current) return;
@@ -230,13 +242,13 @@ export function ReviewDocumentFrame({
     const frame = window.requestAnimationFrame(() => {
       postToFrame({
         isLight,
-        themeTokens: reviewThemeTokens(),
+        themeTokens: reviewThemeTokens(plainCanvas),
         type: "as-review-theme",
         v: reviewProtocolVersion,
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [isLight, postToFrame]);
+  }, [isLight, plainCanvas, postToFrame]);
 
   useEffect(() => {
     if (!initialisedRef.current) return;
@@ -267,13 +279,13 @@ export function ReviewDocumentFrame({
   );
 }
 
-function reviewThemeTokens() {
+function reviewThemeTokens(plainCanvas: boolean) {
   const style = getComputedStyle(document.documentElement);
   const value = (name: string): string => style.getPropertyValue(name).trim();
   return {
     "--accent": value("--as-surface-raised"),
     "--accent-foreground": value("--as-text"),
-    "--background": value("--as-surface"),
+    "--background": plainCanvas ? "#fff" : value("--as-surface"),
     "--border": value("--as-border"),
     "--card": value("--as-surface"),
     "--card-foreground": value("--as-text"),

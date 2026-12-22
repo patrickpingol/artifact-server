@@ -5288,7 +5288,45 @@ requirements:
         tests: [PRV-007-B, PRV-007-F]
         result: pass
         run: project/evidence/artifact-page-save-browser.json
-        recorded_at: "2026-12-22T13:14:49.476Z"
+        recorded_at: "2026-12-22T16:16:44.489Z"
+
+  - id: PRV-008
+    kind: behavior
+    behavior: A page that saves its own data opens from Review in a tab of its own, shows the artifact's current version without Review controls, and keeps saving there.
+    owner: web-application
+    source: {file: artifact-page-view-spec.md, anchor: behavior}
+    acceptance:
+      behavior: {id: PRV-008-B, description: "Open the page view from the new-tab button and from its address, save a tick with the address unchanged, and see a version published since after a reload."}
+      failure: {id: PRV-008-F, description: "Show no Review controls or comment markers, ignore Review shortcuts, and open the raw artifact instead for a page that does not save, a past version, or a viewer who cannot manage the artifact."}
+    deployments: *all
+    status: behavior_verified
+    proof_gap: Local Chromium production-build tests prove the view, its saving and the button's choice. The expired team session is simulated. Firefox, WebKit, and team-deployment evidence remain unrecorded.
+    depends_on: [PRV-007]
+    evidence:
+      - deployment: local
+        tests: [PRV-008-B, PRV-008-F]
+        result: pass
+        run: project/evidence/artifact-page-view-browser.json
+        recorded_at: "2026-12-22T16:17:26.926Z"
+
+  - id: PRV-009
+    kind: behavior
+    behavior: An artifact open at its current version shows a new version by itself, and the page keeps its unsaved changes and place across the update.
+    owner: web-application
+    source: {file: artifact-live-update-spec.md, anchor: behavior}
+    acceptance:
+      behavior: {id: PRV-009-B, description: "Publish elsewhere while the page view and Review are open and see the new version without a reload; an unsaved tick and the scroll position survive, and the tick is then stored."}
+      failure: {id: PRV-009-F, description: "Keep a past version that was opened on purpose, offer the update while comments are open, hold it while a comment is being written, and accept no handover from a nested frame."}
+    deployments: *all
+    status: behavior_verified
+    proof_gap: Local Chromium production-build tests prove the timer, the waiting rules and the handover. Firefox, WebKit, and team-deployment evidence remain unrecorded.
+    depends_on: [PRV-007, PRV-008]
+    evidence:
+      - deployment: local
+        tests: [PRV-009-B, PRV-009-F]
+        result: pass
+        run: project/evidence/artifact-live-update-browser.json
+        recorded_at: "2026-12-22T16:30:41.878Z"
 
   - id: MDV-001
     kind: behavior

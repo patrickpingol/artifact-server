@@ -73,7 +73,7 @@ test("CMT-017-B CMT-017-F PRV-006-B AUTH-036-B: recipients open the shared file,
     await expect(recipient.locator("body")).not.toContainText("Original entry");
     const [opened] = await Promise.all([
       context.waitForEvent("page"),
-      page.getByRole("button", {name: "Open raw artifact"}).click(),
+      page.getByRole("button", {name: "Open in a new tab"}).click(),
     ]);
     await expect(opened.getByRole("heading")).toHaveText("Original entry");
     await recipient.goto(raw);

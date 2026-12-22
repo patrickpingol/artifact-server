@@ -133,6 +133,10 @@ export const hostMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("as-review-page-reply"),
     v: versionSchema,
   }).strict(),
+  z.object({
+    type: z.literal("as-review-page-update"),
+    v: versionSchema,
+  }).strict(),
 ]);
 
 export type HostMessage = z.infer<typeof hostMessageSchema>;

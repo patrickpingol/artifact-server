@@ -7,6 +7,7 @@ import {pageRequestSchema} from "../../apps/web/src/review-frame/page-protocol.j
 const load = {id: "load-1", op: "load", type: "artifact-page", v: 1};
 const save = {...load, op: "save", stateJson: '{"done":[1]}'};
 const remember = {...load, op: "remember", valueJson: '{"filter":"open"}'};
+const handover = {...load, op: "handover", valueJson: '{"unsaved":[1]}'};
 
 function accepted(message: string | Readonly<Record<string, number | string>>): boolean {
   return pageRequestSchema.safeParse(message).success;
@@ -18,14 +19,14 @@ function jsonOfBytes(bytes: number): string {
 }
 
 describe("page request contract", () => {
-  test("accepts load, save and remember unchanged", () => {
-    for (const message of [load, save, remember]) {
+  test("accepts load, save, remember and handover unchanged", () => {
+    for (const message of [load, save, remember, handover]) {
       expect(pageRequestSchema.parse(message)).toEqual(message);
     }
   });
 
   test("rejects a page that names an artifact or adds any other key", () => {
-    for (const message of [load, save, remember]) {
+    for (const message of [load, save, remember, handover]) {
       expect(accepted({...message, artifactId: "art_other"})).toBe(false);
     }
     expect(accepted({...load, stateJson: "{}"})).toBe(false);
@@ -56,6 +57,12 @@ describe("page request contract", () => {
     const multiByte = JSON.stringify("é".repeat(131_072));
     expect(multiByte.length).toBeLessThan(262_144);
     expect(accepted({...save, stateJson: multiByte})).toBe(false);
+  });
+
+  test("limits a handover to 256 KiB of JSON", () => {
+    expect(accepted({...handover, valueJson: jsonOfBytes(262_144)})).toBe(true);
+    expect(accepted({...handover, valueJson: jsonOfBytes(262_145)})).toBe(false);
+    expect(accepted({...handover, valueJson: "{unsaved"})).toBe(false);
   });
 
   test("limits remembered data to 4 KiB", () => {

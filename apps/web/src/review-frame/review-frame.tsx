@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { withBaseHref } from "./base-href.ts";
-import { pageRequestSchema } from "./page-protocol.ts";
+import { pageRequestSchema, pageUpdateNotice } from "./page-protocol.ts";
 import {
   hostMessageSchema,
   reviewAnchorFrom,
@@ -147,6 +147,10 @@ export function ReviewFrame(): React.ReactNode {
         pageRequestsRef.current.delete(message.reply.id);
         // The page's origin is opaque, so no narrower target can name it.
         page?.postMessage(message.reply, "*");
+        return;
+      }
+      if (message.type === "as-review-page-update") {
+        document.querySelector("iframe")?.contentWindow?.postMessage(pageUpdateNotice, "*");
         return;
       }
       if (message.type === "as-review-edit-selection") {

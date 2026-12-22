@@ -41,6 +41,11 @@ function reviewShortcutBlocked(event: KeyboardEvent): boolean {
     return true;
   }
 
+  return reviewOverlayOpen();
+}
+
+/** Whether a dialog, menu or list is open over Review. */
+export function reviewOverlayOpen(): boolean {
   return document.querySelector([
     ".as-catalog-filter-popover[data-open]",
     "[data-slot='popover-content'][data-open]",
@@ -58,7 +63,7 @@ const commands = new Map<string, Command>([
 ]);
 
 /** Native controls and the document in the isolated frame keep their own keys. */
-export function useReviewShortcuts(onCommand: (command: Command) => void) {
+export function useReviewShortcuts(onCommand: (command: Command) => void, available = true) {
   const [enabled, setEnabled] = useState(() => {
     try {
       return localStorage.getItem(storageKey) !== "off";
@@ -73,7 +78,7 @@ export function useReviewShortcuts(onCommand: (command: Command) => void) {
     setOpen(true);
   };
   const handle = useEffectEvent((event: KeyboardEvent) => {
-    if (open || reviewShortcutBlocked(event)) return;
+    if (!available || open || reviewShortcutBlocked(event)) return;
     const key = event.key.toLowerCase();
     if (key === "escape") {
       onCommand("close");

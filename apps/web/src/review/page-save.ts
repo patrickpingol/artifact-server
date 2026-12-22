@@ -27,8 +27,15 @@ interface SavablePage {
  * Answer one loaded page's requests. The session outlives each save, because
  * the page stays in place while the artifact's current version moves on.
  */
-export function createPageSaveSession({canManage, isCurrent, openedVersionId, ports, storage}: {
+export function createPageSaveSession({alreadyDeclined = false, canManage, handover, isCurrent, openedVersionId, ports, storage}: {
+  /** The viewer said no to the page this one replaced, and is not asked again. */
+  readonly alreadyDeclined?: boolean;
   readonly canManage: boolean;
+  /** What this page was given by the one it replaced, and gives to the next. */
+  readonly handover: {
+    receive(valueJson: string): void;
+    take(): string | null;
+  };
   readonly isCurrent: boolean;
   readonly openedVersionId: string;
   readonly ports: PageSavePorts;
@@ -36,7 +43,7 @@ export function createPageSaveSession({canManage, isCurrent, openedVersionId, po
 }): (request: PageRequest) => Promise<PageResult> {
   // The version whose state the page has seen: opened, saved or returned to it.
   let baseVersionId = openedVersionId;
-  let declined = false;
+  let declined = alreadyDeclined;
   let conflicts = 0;
   let pageChanged = false;
   let queue: Promise<unknown> = Promise.resolve();
@@ -104,12 +111,17 @@ export function createPageSaveSession({canManage, isCurrent, openedVersionId, po
       if (request.op === "load") {
         return {
           canSave: canManage && isCurrent,
+          handoverJson: handover.take(),
           rememberedJson: storage.remembered(),
           status: "ready",
         };
       }
       if (request.op === "remember") {
         storage.remember(request.valueJson);
+        return {status: "remembered"};
+      }
+      if (request.op === "handover") {
+        handover.receive(request.valueJson);
         return {status: "remembered"};
       }
       const {stateJson} = request;

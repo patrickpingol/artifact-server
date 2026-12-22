@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import {type RefObject, useEffect, useRef, useState, type ComponentProps } from "react";
 
 import {
   api, ApiError,
@@ -23,6 +23,7 @@ import type { MarkdownPreview as MarkdownPreviewComponent } from "./markdown-pre
 export function ReviewPreview({
   annotateModeActive,
   annotations,
+  announceUpdateRef,
   artifactId,
   artifactName,
   isLight,
@@ -38,6 +39,7 @@ export function ReviewPreview({
   selectionRequest,
   onUnanchoredChange,
   opening,
+  plainCanvas,
   projectId,
   readOnly,
   renderedVersionId,
@@ -46,6 +48,7 @@ export function ReviewPreview({
   version,
 }: ReviewFrameBindings & {
   readonly artifactId: string;
+  readonly announceUpdateRef: RefObject<(() => void) | null>;
   readonly artifactName: string;
   readonly markdownSourceView: boolean;
   readonly onMarkdownSourceViewChange: (sourceView: boolean) => void;
@@ -54,6 +57,8 @@ export function ReviewPreview({
   readonly onSelectPath: (path: string) => void;
   readonly onViewFiles: () => void;
   readonly opening: boolean;
+  /** Show an HTML page without a background on white, as a browser would. */
+  readonly plainCanvas: boolean;
   readonly projectId: string;
   /** The version an HTML page was loaded from. A page that saves itself stays on it. */
   readonly renderedVersionId: string;
@@ -111,11 +116,13 @@ export function ReviewPreview({
     return (
       <HtmlPreview
         actions={commonActions}
+        announceUpdateRef={announceUpdateRef}
         artifactId={artifactId}
         bindings={bindings}
         entry={entry}
         key={`${renderedVersionId}:${entry.path}`}
         onPageRequest={onPageRequest}
+        plainCanvas={plainCanvas}
         projectId={projectId}
         renderedVersionId={renderedVersionId}
         version={version}
@@ -175,19 +182,23 @@ export function ReviewPreview({
 
 function HtmlPreview({
   actions,
+  announceUpdateRef,
   artifactId,
   bindings,
   entry,
   onPageRequest,
+  plainCanvas,
   projectId,
   renderedVersionId,
   version,
 }: {
   readonly actions: PreviewActions;
+  readonly announceUpdateRef: RefObject<(() => void) | null>;
   readonly artifactId: string;
   readonly bindings: ReviewFrameBindings;
   readonly entry: PreviewEntry;
   readonly onPageRequest: ((request: PageRequest) => Promise<PageResult>) | undefined;
+  readonly plainCanvas: boolean;
   readonly projectId: string;
   readonly renderedVersionId: string;
   readonly version: ArtifactVersion;
@@ -258,8 +269,10 @@ function HtmlPreview({
   }
   return (
     <ReviewDocumentFrame
+      announceUpdateRef={announceUpdateRef}
       bindings={bindings}
       onPageRequest={onPageRequest}
+      plainCanvas={plainCanvas}
       previewDocument={previewDocument}
       title={`${version.version.artifactId} version ${version.version.number}`}
     />

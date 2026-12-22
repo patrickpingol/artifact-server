@@ -74,8 +74,9 @@ server refuse the rest.
 ### The page can be older than the version it saved
 
 After a merged save, the stored page has the other author's changes but the
-page on screen does not. Review says so and offers to load it, because
-reloading by itself could discard a change made in the meantime.
+page on screen does not. Review then shows the stored page, under the rules of
+[decision 0040](./0040-artifact-live-update.md), which keep a change made in
+the meantime.
 
 ### A comment being written holds the version
 

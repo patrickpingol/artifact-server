@@ -13,7 +13,7 @@ export function PageSaveDialog({onAnswer, open}: {
           <DialogTitle>Let this page save changes to this artifact as you?</DialogTitle>
           <DialogDescription>
             Each save publishes a new version under your name. The page can change only its own saved data.
-            You can turn this off in Details.
+            You can turn this off in Review, under Details.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -72,6 +72,7 @@ import {ReviewPreview} from "./review-preview.tsx";
 import {ReviewProjectPicker} from "./review-project-picker.tsx";
 import {
   isSettingsPath,
+  pageViewHref,
   readReviewLocation,
   rememberReview,
   reviewDestination,
@@ -87,6 +88,7 @@ import {AgentLogos} from "./review-share-agent.tsx";
 import {useSelectionEditor} from "./review-selection.tsx";
 import {ReviewKeyboardShortcuts, SingleKeyShortcuts, useReviewShortcuts} from "./review-shortcuts.tsx";
 import {PageSaveDialog} from "./page-save-dialog.tsx";
+import {useLiveUpdate} from "./use-live-update.ts";
 import {usePageSave} from "./use-page-save.ts";
 import {phoneScreen, useReviewPanels} from "./use-review-panels.ts";
 import {useReviewResizablePanel} from "./use-review-resizable-panel.ts";
@@ -366,6 +368,8 @@ function ArtifactReview({
   readonly theme: ReviewTheme;
 }) {
   const initialLocation = useMemo(readReviewLocation, []);
+  // The page view is one page in its own tab: full screen without the controls.
+  const pageView = initialLocation.view === "page";
   const initialProjectId = initialLocation.projectId
     ?? projects.find((project) => project.archivedAt === null)?.id
     ?? projects[0]?.id
@@ -400,7 +404,7 @@ function ArtifactReview({
   const [detailError, setDetailError] = useState<Error | null>(null);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("comments");
   const [opening, setOpening] = useState(false);
-  const [focusMode, setFocusMode] = useState(initialLocation.view === "focus");
+  const [focusMode, setFocusMode] = useState(initialLocation.view !== null);
   const [focusCommentsOpen, setFocusCommentsOpen] = useState(() => window.history.state === "review-comments");
   const sheetLocation = useRef<string | null>(focusCommentsOpen ? window.location.href : null);
   const [focusControlsCollapsed, setFocusControlsCollapsed] = useState(false);
@@ -484,7 +488,7 @@ function ArtifactReview({
   const comments = useReviewComments({
     onCreated: catalog.incrementCommentTotal,
     activePath,
-    artifactId: selectedArtifactId,
+    artifactId: pageView ? null : selectedArtifactId,
     openPath: (path) => selectManifestPath(path),
     onVersionChanged: followCommentVersion,
     projectId,
@@ -528,7 +532,8 @@ function ArtifactReview({
     },
     reloadComments: comments.reload,
   };
-  useWebmcp(webmcpRef);
+  // The tools answer from Review's comments, which the page view does not load.
+  useWebmcp(webmcpRef, !pageView);
 
   const selectedProject = projects.find((project) => project.id === projectId) ?? null;
   const selectedIndex = catalogItems.findIndex(
@@ -647,7 +652,7 @@ function ArtifactReview({
       path: selectedPath,
       projectId,
       versionId: selectedVersionId,
-      view: focusMode ? "focus" : null,
+      view: pageView ? "page" : focusMode ? "focus" : null,
     });
     window.history.replaceState(window.history.state, "", href);
     // A failed or incomplete navigation must not displace the last usable return link.
@@ -660,9 +665,13 @@ function ArtifactReview({
       principalId: session.principal.id,
     });
   }, [
-    activePath, focusMode, modeOverride, projectId, selectedArtifactId, selectedPath, selectedVersion,
+    activePath, focusMode, modeOverride, pageView, projectId, selectedArtifactId, selectedPath, selectedVersion,
     selectedVersionId, session.principal.id,
   ]);
+  const pageTitle = pageView ? details?.artifact.name : undefined;
+  useEffect(() => {
+    if (pageTitle !== undefined) document.title = pageTitle;
+  }, [pageTitle]);
 
   // A phone's Back gesture dismisses a discussion before leaving its target.
   // Keep these entries local to browser history so copying a link still opens
@@ -707,14 +716,19 @@ function ArtifactReview({
     return () => window.removeEventListener("popstate", restore);
   }, []);
 
-  const openRawArtifact = async (): Promise<void> => {
-    if (selectedArtifactId === null || selectedVersionId === null) return;
+  const openTab = (): Window | null => {
     const popup = window.open("about:blank", "_blank");
     if (popup === null) {
-      setDetailError(new Error("Your browser blocked the new tab. Allow pop-ups for this server and try Open raw artifact again."));
-      return;
+      setDetailError(new Error("Your browser blocked the new tab. Allow pop-ups for this server and try again."));
+      return null;
     }
     popup.opener = null;
+    return popup;
+  };
+  const openRawArtifact = async (): Promise<void> => {
+    if (selectedArtifactId === null || selectedVersionId === null) return;
+    const popup = openTab();
+    if (popup === null) return;
     setOpening(true);
     setDetailError(null);
     try {
@@ -876,6 +890,34 @@ function ArtifactReview({
       path: selectedPath === selectedVersion?.manifest.entryPath ? null : selectedPath,
       versionId: selectedVersionId,
     },
+  });
+  // The raw artifact cannot save, so a page that does opens in its own view.
+  const openInNewTab = async (): Promise<void> => {
+    const savesHere = pageSave.inUse()
+      && canManageArtifacts
+      && selectedVersionId === details?.artifact.currentVersionId
+      && activePath === selectedVersion?.manifest.entryPath;
+    if (!savesHere || selectedArtifactId === null) {
+      await openRawArtifact();
+      return;
+    }
+    openTab()?.location.replace(pageViewHref(projectId, selectedArtifactId));
+  };
+  const showRelease = (release: ArtifactDetails, history: readonly VersionListItem[] | null): void => {
+    setDetailError(null);
+    setDetails(release);
+    if (history !== null) setVersions(history);
+    updateArtifact(release.artifact);
+    if (!release.current.manifest.entries.some(({path}) => path === selectedPath)) setSelectedPath(null);
+    setSelectedVersionId(release.current.version.id);
+  };
+  const update = useLiveUpdate({
+    busy: composing || editor.active !== null || comments.loading,
+    details,
+    onShow: showRelease,
+    openComments: openCommentCount,
+    pageSave,
+    shownVersionId: selectedVersion === null ? null : selectedVersionId,
   });
   const {inUse: pageInUse} = pageSave;
   useEffect(() => {
@@ -1082,6 +1124,12 @@ function ArtifactReview({
     setFocusMode(false);
   }, [modeOverride, projectId, selectedArtifactId, selectedPath, selectedVersionId, setCatalogOpen]);
   const viewFiles = (): void => {
+    if (pageView) {
+      window.location.assign(reviewHref({
+        artifactId: selectedArtifactId, mode: null, path: null, projectId, versionId: null, view: null,
+      }));
+      return;
+    }
     if (focusMode) exitFocusMode();
     if (phoneScreen.matches) setCatalogOpen(false);
     setInspectorTab("files");
@@ -1142,7 +1190,7 @@ function ArtifactReview({
         break;
       }
     }
-  });
+  }, !pageView);
   const covered = overlay !== null && !(overlay === "inspector" && targeting);
   const pageMode = canToggleMode ? (
     <div aria-label="Page mode" className="as-mode-switch" role="group">
@@ -1186,7 +1234,7 @@ function ArtifactReview({
     window.requestAnimationFrame(() => focusCommentsButtonRef.current?.focus({preventScroll: true}));
   };
   useEffect(() => {
-    if (!focusMode) return undefined;
+    if (!focusMode || pageView) return undefined;
     const revealFocusControls = (event: KeyboardEvent): void => {
       const target = event.target instanceof Element ? event.target : null;
       const isShortcut = (event.metaKey || event.ctrlKey)
@@ -1211,7 +1259,7 @@ function ArtifactReview({
     };
     window.addEventListener("keydown", revealFocusControls);
     return () => window.removeEventListener("keydown", revealFocusControls);
-  }, [focusMode]);
+  }, [focusMode, pageView]);
   const returnHome = (event: ReactMouseEvent<HTMLAnchorElement>): void => {
     if (
       event.button !== 0
@@ -1245,7 +1293,7 @@ function ArtifactReview({
           tabIndex={-1}
           type="button"
         />
-      ) : (
+      ) : pageView ? null : (
         <a className="as-skip-link" href="#review-preview">Skip to artifact preview</a>
       )}
 
@@ -1462,7 +1510,7 @@ function ArtifactReview({
           ref={previewPanelRef}
           tabIndex={-1}
         >
-          {focusMode ? (
+          {focusMode && !pageView ? (
             <>
               <div
                 className="as-focus-controls-dock"
@@ -1754,11 +1802,11 @@ function ArtifactReview({
                   Sign in
                 </a>
               </div>
-            ) : pageSave.reload === null ? null : (
+            ) : update.offer === null ? null : (
               <div className="as-preview-notice" role="status">
-                <span>Someone updated this page while you had it open. Your changes are saved.</span>
-                <button className="as-button as-button--primary" onClick={pageSave.reload} type="button">
-                  Show the updated page
+                <span>A new version is available.</span>
+                <button className="as-button as-button--primary" onClick={update.offer} type="button">
+                  Show it
                 </button>
               </div>
             )}
@@ -1768,7 +1816,9 @@ function ArtifactReview({
               <PreviewWelcome description="Loading artifact metadata and immutable history." title="Reading artifact" />
             ) : detailError !== null && selectedVersion === null ? (
               <PreviewWelcome
-                action={detailError instanceof ApiError && [403, 404, 410].includes(detailError.status) ? (
+                action={detailError instanceof ApiError && [403, 404, 410].includes(detailError.status) ? pageView ? (
+                  <a className="as-button as-button--primary" href="/review">Open Review</a>
+                ) : (
                   <button
                     className="as-button as-button--primary"
                     onClick={() => {
@@ -1797,6 +1847,7 @@ function ArtifactReview({
               <ReviewPreview
                 key={pageSave.pageId}
                 annotateModeActive={htmlAnnotateModeActive}
+                announceUpdateRef={pageSave.announceUpdateRef}
                 annotations={comments.annotations}
                 artifactId={selectedArtifactId}
                 artifactName={details?.artifact.name ?? selectedItem?.artifact.name ?? "Artifact"}
@@ -1839,8 +1890,9 @@ function ArtifactReview({
                 selectionRequest={comments.selectionRequest}
                 onUnanchoredChange={comments.updateUnanchored}
                 opening={opening}
+                plainCanvas={pageView}
                 projectId={projectId}
-                readOnly={!canComment}
+                readOnly={pageView || !canComment}
                 renderedVersionId={pageSave.renderedVersionId ?? ""}
                 selectedThreadId={comments.selectedThreadId}
                 selectedPath={selectedPath}
@@ -1918,9 +1970,9 @@ function ArtifactReview({
               </IconButton>
               <IconButton
                 disabled={selectedVersionId === null || opening}
-                label={opening ? "Opening raw artifact" : "Open raw artifact"}
+                label={opening ? "Opening a new tab" : "Open in a new tab"}
                 title={`Open ${selectedVersion?.manifest.entryPath ?? "the entry file"} in a new tab without Review controls`}
-                onClick={() => void openRawArtifact()}
+                onClick={() => void openInNewTab()}
               >
                 <HugeiconsIcon aria-hidden="true" icon={ExternalLinkIcon} strokeWidth={1.8} />
               </IconButton>

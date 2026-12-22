@@ -30,12 +30,14 @@ export function pageSaveStorage(
     remember: (valueJson) => store.setItem(memoryKey, valueJson),
     remembered: () => read(memoryKey),
     setConsent: (next) => {
-      allowedThisVisit = next;
       try {
         if (next) store.setItem(consentKey, allowed);
         else store.removeItem(consentKey);
+        // The stored answer rules, so turning it off reaches every open tab.
+        allowedThisVisit = false;
       } catch {
         // Blocked storage never held an answer, so this visit's is the only one.
+        allowedThisVisit = next;
       }
     },
   };

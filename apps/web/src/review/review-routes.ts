@@ -1,6 +1,6 @@
 import {z} from "zod";
 
-import type {Project, ReviewMode} from "@/api/client";
+import type {Project, ReviewMode} from "../api/client.ts";
 
 /** One canonical settings destination inside the Artifact Server application. */
 export type SettingsRoute =
@@ -76,12 +76,23 @@ interface ReviewLocation {
   readonly path: string | null;
   readonly projectId: string | null;
   readonly versionId: string | null;
-  readonly view: "focus" | null;
+  /** `page` shows the current version on its own, so it names nothing else. */
+  readonly view: "focus" | "page" | null;
 }
 
 export function readReviewLocation(query = window.location.search): ReviewLocation {
   const search = new URLSearchParams(query);
   const mode = search.get("mode");
+  if (search.get("view") === "page") {
+    return {
+      artifactId: search.get("artifact"),
+      mode: "interact",
+      path: null,
+      projectId: search.get("project"),
+      versionId: null,
+      view: "page",
+    };
+  }
   return {
     artifactId: search.get("artifact"),
     mode: mode === "annotate" || mode === "interact" ? mode : null,
@@ -92,7 +103,15 @@ export function readReviewLocation(query = window.location.search): ReviewLocati
   };
 }
 
+/** The address that shows an artifact's current version without Review around it. */
+export function pageViewHref(projectId: string, artifactId: string): string {
+  return `/review?${new URLSearchParams({project: projectId, artifact: artifactId, view: "page"})}`;
+}
+
 export function reviewHref(location: ReviewLocation): string {
+  if (location.view === "page" && location.projectId !== null && location.artifactId !== null) {
+    return pageViewHref(location.projectId, location.artifactId);
+  }
   const search = new URLSearchParams();
   if (location.projectId !== null && location.projectId !== "") {
     search.set("project", location.projectId);

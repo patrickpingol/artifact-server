@@ -99,6 +99,14 @@ class TrackerServer {
     };
   }
 
+  /** What the page before this one handed over, and what this one hands over. */
+  readonly handedOver: string[] = [];
+  handedToPage: string | null = null;
+  readonly handover = {
+    receive: (valueJson: string): void => { this.handedOver.push(valueJson); },
+    take: (): string | null => this.handedToPage,
+  };
+
   /** A page opened now, at the current version unless told otherwise. */
   open(options: {
     readonly canManage?: boolean;
@@ -108,6 +116,7 @@ class TrackerServer {
   } = {}): (request: PageRequest) => Promise<PageResult> {
     return createPageSaveSession({
       canManage: options.canManage ?? true,
+      handover: this.handover,
       isCurrent: options.isCurrent ?? true,
       openedVersionId: options.openedVersionId ?? this.version().id,
       ports: {
@@ -160,7 +169,7 @@ describe("page save rules", () => {
     const server = new TrackerServer();
     const send = server.open({canManage: false, isCurrent: false});
     expect(await send(save("{}"))).toEqual({reason: "not_allowed", status: "refused"});
-    expect(await send(load)).toEqual({canSave: false, rememberedJson: null, status: "ready"});
+    expect(await send(load)).toEqual({canSave: false, handoverJson: null, rememberedJson: null, status: "ready"});
     expect(server.asked).toEqual([]);
     expect(server.published).toEqual([]);
   });
@@ -202,6 +211,27 @@ describe("page save rules", () => {
     expect(await server.open({storage})(save("{}"))).toMatchObject({status: "saved"});
     expect(server.asked).toHaveLength(2);
     expect(server.published).toHaveLength(1);
+  });
+
+  test("a page gets and gives a handover without publishing or asking", async () => {
+    const server = new TrackerServer();
+    server.handedToPage = '{"unsaved":[1]}';
+    const send = server.open();
+    expect(await send(load)).toMatchObject({handoverJson: '{"unsaved":[1]}'});
+    expect(await send({...base, op: "handover", valueJson: '{"unsaved":[2]}'})).toEqual({status: "remembered"});
+    expect(server.handedOver).toEqual(['{"unsaved":[2]}']);
+    expect(server.published).toEqual([]);
+    expect(server.asked).toEqual([]);
+  });
+
+  test("turning saving off in another tab makes this one ask again", () => {
+    const store = new MemoryStorage();
+    const pageTab = pageSaveStorage("usr_1", "art_1", store);
+    const reviewTab = pageSaveStorage("usr_1", "art_1", store);
+    pageTab.setConsent(true);
+    expect(reviewTab.consent()).toBe(true);
+    reviewTab.setConsent(false);
+    expect(pageTab.consent()).toBe(false);
   });
 
   test("turning saving off makes the same page ask again", async () => {
@@ -298,7 +328,7 @@ describe("remembered data", () => {
     const storage = pageSaveStorage("usr_1", "art_1", new MemoryStorage());
     expect(await server.open({storage})(remember('{"filter":"open"}'))).toEqual({status: "remembered"});
     expect(await server.open({storage})(load))
-      .toEqual({canSave: true, rememberedJson: '{"filter":"open"}', status: "ready"});
+      .toEqual({canSave: true, handoverJson: null, rememberedJson: '{"filter":"open"}', status: "ready"});
     expect(server.asked).toEqual([]);
     expect(server.published).toEqual([]);
   });
@@ -320,7 +350,7 @@ describe("remembered data", () => {
   test("blocked browser storage breaks neither loading nor saving", async () => {
     const server = new TrackerServer();
     const send = server.open({storage: pageSaveStorage("usr_1", "art_1", new BlockedStorage())});
-    expect(await send(load)).toEqual({canSave: true, rememberedJson: null, status: "ready"});
+    expect(await send(load)).toEqual({canSave: true, handoverJson: null, rememberedJson: null, status: "ready"});
     expect(await send(save("[1]"))).toMatchObject({status: "saved"});
     expect(await send(save("[2]"))).toMatchObject({status: "saved"});
     expect(server.asked).toHaveLength(1);

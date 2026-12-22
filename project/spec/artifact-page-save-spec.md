@@ -16,7 +16,6 @@ Some artifacts are working pages, such as a tracker whose boxes are ticked by ha
 
 - Saving from the raw link, or by someone who is not signed in.
 - Artifacts with more than one file. The first version supports one HTML file.
-- Live updates between two open browsers.
 - A page changing its own code, name, access or tags.
 
 ## Approaches
