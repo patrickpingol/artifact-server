@@ -5271,6 +5271,25 @@ requirements:
         run: project/evidence/artifact-review-mode-browser.json
         recorded_at: "2026-12-14T01:00:56.319Z"
 
+  - id: PRV-007
+    kind: behavior
+    behavior: A single-file HTML page in Review saves the JSON in its own state block as a new version with the viewer's consent, stays loaded, and remembers viewer choices without creating a version.
+    owner: web-application
+    source: {file: artifact-page-save-spec.md, anchor: behavior}
+    acceptance:
+      behavior: {id: PRV-007-B, description: "Accept the prompt and tick a box in the actual frame; the page is not reloaded, its scroll position is unchanged, the address names the new version, and a reload shows the tick and the remembered filter, which created no version."}
+      failure: {id: PRV-007-F, description: "Publish nothing when the viewer declines, the page was opened at a past version, a nested frame forges the request, or the artifact has a second file; keep the page in its scripts-only sandbox without session access."}
+    deployments: *all
+    status: behavior_verified
+    proof_gap: Local Chromium production-build tests prove saving, consent, conflicts and refusals. The expired team session is simulated. Firefox, WebKit, and team-deployment evidence remain unrecorded.
+    depends_on: [PRV-006, ART-001]
+    evidence:
+      - deployment: local
+        tests: [PRV-007-B, PRV-007-F]
+        result: pass
+        run: project/evidence/artifact-page-save-browser.json
+        recorded_at: "2026-12-22T13:14:49.476Z"
+
   - id: MDV-001
     kind: behavior
     behavior: A declared text/markdown entry opens in Review with a formatted Preview and its exact original Source, chosen by the declared media type alone, while download returns the original bytes.

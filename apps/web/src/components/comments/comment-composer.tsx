@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { useComposerPresence } from "@/components/comments/composer-presence";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -39,6 +40,7 @@ export function CommentComposer({
   readonly onSubmit: (body: string, idempotencyKey: string) => Promise<boolean>;
   readonly submitLabel: string;
 }) {
+  useComposerPresence();
   const [body, setBody] = useState(initialBody);
   const [pending, setPending] = useState(false);
   const attempt = useRef<{body: string; key: string} | null>(null);

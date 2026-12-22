@@ -16,6 +16,7 @@ import {
   type ReviewFrameBindings,
 } from "./review-document-frame.tsx";
 
+import type { PageRequest, PageResult } from "@/review-frame/page-protocol";
 import type { MarkdownPreview as MarkdownPreviewComponent } from "./markdown-preview.tsx";
 
 /** Render one exact immutable manifest entry in the Artifact Server preview surface. */
@@ -29,6 +30,7 @@ export function ReviewPreview({
   onAnnotateModeChange,
   onMarkdownSourceViewChange,
   onOpenRawArtifact,
+  onPageRequest,
   onSelectAnnotation,
   onSelectPath,
   onViewFiles,
@@ -38,6 +40,7 @@ export function ReviewPreview({
   opening,
   projectId,
   readOnly,
+  renderedVersionId,
   selectedThreadId,
   selectedPath,
   version,
@@ -47,10 +50,13 @@ export function ReviewPreview({
   readonly markdownSourceView: boolean;
   readonly onMarkdownSourceViewChange: (sourceView: boolean) => void;
   readonly onOpenRawArtifact: () => void;
+  readonly onPageRequest: ((request: PageRequest) => Promise<PageResult>) | undefined;
   readonly onSelectPath: (path: string) => void;
   readonly onViewFiles: () => void;
   readonly opening: boolean;
   readonly projectId: string;
+  /** The version an HTML page was loaded from. A page that saves itself stays on it. */
+  readonly renderedVersionId: string;
   readonly selectedPath: string | null;
   readonly version: ArtifactVersion | null;
 }) {
@@ -108,8 +114,10 @@ export function ReviewPreview({
         artifactId={artifactId}
         bindings={bindings}
         entry={entry}
-        key={identity}
+        key={`${renderedVersionId}:${entry.path}`}
+        onPageRequest={onPageRequest}
         projectId={projectId}
+        renderedVersionId={renderedVersionId}
         version={version}
       />
     );
@@ -170,14 +178,18 @@ function HtmlPreview({
   artifactId,
   bindings,
   entry,
+  onPageRequest,
   projectId,
+  renderedVersionId,
   version,
 }: {
   readonly actions: PreviewActions;
   readonly artifactId: string;
   readonly bindings: ReviewFrameBindings;
   readonly entry: PreviewEntry;
+  readonly onPageRequest: ((request: PageRequest) => Promise<PageResult>) | undefined;
   readonly projectId: string;
+  readonly renderedVersionId: string;
   readonly version: ArtifactVersion;
 }) {
   const [previewDocument, setPreviewDocument] = useState<PreviewDocument | null>(null);
@@ -193,10 +205,10 @@ function HtmlPreview({
           api.versionFile(
             projectId,
             artifactId,
-            version.version.id,
+            renderedVersionId,
             entry.path,
           ),
-          versionLeaseBase(projectId, artifactId, version.version.id),
+          versionLeaseBase(projectId, artifactId, renderedVersionId),
         ]);
         if (current) {
           setPreviewDocument({
@@ -217,7 +229,7 @@ function HtmlPreview({
     return () => {
       current = false;
     };
-  }, [artifactId, attempt, entry.path, projectId, version.version.id]);
+  }, [artifactId, attempt, entry.path, projectId, renderedVersionId]);
 
   if (loading) {
     return (
@@ -247,6 +259,7 @@ function HtmlPreview({
   return (
     <ReviewDocumentFrame
       bindings={bindings}
+      onPageRequest={onPageRequest}
       previewDocument={previewDocument}
       title={`${version.version.artifactId} version ${version.version.number}`}
     />

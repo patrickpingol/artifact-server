@@ -16,6 +16,7 @@ export function DetailsInspector({
   onTagsChange,
   onTombstone,
   onTransferOwner,
+  onTurnOffPageSaving,
   version,
   viewer,
 }: {
@@ -27,6 +28,8 @@ export function DetailsInspector({
   readonly onTagsChange: (tags: readonly string[]) => Promise<void>;
   readonly onTombstone: () => Promise<boolean>;
   readonly onTransferOwner: (ownerPrincipalId: string) => Promise<void>;
+  /** Present only while this person lets the page save in this browser. */
+  readonly onTurnOffPageSaving: (() => void) | null;
   readonly version: ArtifactVersion;
   readonly viewer: Principal;
 }) {
@@ -58,6 +61,24 @@ export function DetailsInspector({
         <InspectorRow label="Created" value={formatTimestamp(details.artifact.createdAt)} />
         <InspectorRow label="Release access" value={<AccessPill access={details.artifact.accessSetting} />} />
         <InspectorRow label="Default mode" value={details.artifact.reviewMode === "interact" ? "Interact" : "Annotate"} />
+        {onTurnOffPageSaving === null ? null : (
+          <InspectorRow
+            label="Page saving"
+            value={(
+              <span className="as-owner">
+                <span className="as-owner__name">Allowed</span>
+                <button
+                  aria-label="Turn off page saving"
+                  className="as-inspector-section__action as-owner__action"
+                  onClick={onTurnOffPageSaving}
+                  type="button"
+                >
+                  Turn off
+                </button>
+              </span>
+            )}
+          />
+        )}
       </InspectorSection>
       <TagsInspector
         artifact={details.artifact}

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { withBaseHref } from "./base-href.ts";
+import { pageRequestSchema } from "./page-protocol.ts";
 import {
   hostMessageSchema,
   reviewAnchorFrom,
@@ -35,6 +36,13 @@ const documentLinkSchema = z.object({
   target: z.string(),
   type: z.literal("as-markdown-link"),
 }).strict();
+
+/** The document frame that posted this message, if this frame rendered it. */
+function documentFrameFor(event: MessageEvent<unknown>): Window | null {
+  if (event.origin !== "null") return null;
+  return Array.from(document.querySelectorAll("iframe"))
+    .find((frame) => frame.contentWindow === event.source)?.contentWindow ?? null;
+}
 
 /** Project one host thread into the record the viewer paints and numbers. */
 function toAnnotation(review: ReviewAnnotation): Annotation {
@@ -91,6 +99,7 @@ export function ReviewFrame(): React.ReactNode {
   const draftRef = useRef<HtmlDraft | null>(null);
   const selectedRef = useRef<string | null>(null);
   const paintedIdsRef = useRef<ReadonlySet<string>>(new Set<string>());
+  const pageRequestsRef = useRef(new Map<string, Window>());
 
   const send = useCallback((message: FrameMessage): void => {
     window.parent.postMessage(message, window.location.origin);
@@ -133,6 +142,13 @@ export function ReviewFrame(): React.ReactNode {
         );
         return;
       }
+      if (message.type === "as-review-page-reply") {
+        const page = pageRequestsRef.current.get(message.reply.id);
+        pageRequestsRef.current.delete(message.reply.id);
+        // The page's origin is opaque, so no narrower target can name it.
+        page?.postMessage(message.reply, "*");
+        return;
+      }
       if (message.type === "as-review-edit-selection") {
         const draft = draftRef.current;
         if (draft === null || draft.serial !== message.serial) return;
@@ -166,10 +182,7 @@ export function ReviewFrame(): React.ReactNode {
   useEffect(() => {
     if (!linkRelay) return undefined;
     const onMessage = (event: MessageEvent<unknown>): void => {
-      if (event.origin !== "null") return;
-      const fromViewer = Array.from(document.querySelectorAll("iframe"))
-        .some((frame) => frame.contentWindow === event.source);
-      if (!fromViewer) return;
+      if (documentFrameFor(event) === null) return;
       const parsed = documentLinkSchema.safeParse(event.data);
       if (!parsed.success) return;
       const link = reviewLinkSchema.safeParse(parsed.data.kind === "external"
@@ -181,6 +194,24 @@ export function ReviewFrame(): React.ReactNode {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [linkRelay, send]);
+
+  // An authored page can ask the shell to save or remember its own data. Only
+  // the document this frame rendered may ask: a frame nested inside that page
+  // is a different window, and generated Markdown never saves.
+  const pageRelay = session !== null && !linkRelay;
+  useEffect(() => {
+    if (!pageRelay) return undefined;
+    const onMessage = (event: MessageEvent<unknown>): void => {
+      const page = documentFrameFor(event);
+      if (page === null) return;
+      const request = pageRequestSchema.safeParse(event.data);
+      if (!request.success) return;
+      pageRequestsRef.current.set(request.data.id, page);
+      send({request: request.data, type: "as-review-page-request", v: reviewProtocolVersion});
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [pageRelay, send]);
 
   // The viewer paints marks for its initial prop set when the bridge reports
   // ready. Reconcile subsequent changes by id, including resolved threads.

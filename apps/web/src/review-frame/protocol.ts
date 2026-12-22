@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { pageReplySchema, pageRequestSchema } from "./page-protocol.ts";
+
 import type {
   HtmlAnnotationTarget,
   HtmlElementAnchor,
@@ -126,6 +128,11 @@ export const hostMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("as-review-focus"),
     v: versionSchema,
   }),
+  z.object({
+    reply: pageReplySchema,
+    type: z.literal("as-review-page-reply"),
+    v: versionSchema,
+  }).strict(),
 ]);
 
 export type HostMessage = z.infer<typeof hostMessageSchema>;
@@ -192,6 +199,11 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("as-review-open-link"),
     v: versionSchema,
   }),
+  z.object({
+    request: pageRequestSchema,
+    type: z.literal("as-review-page-request"),
+    v: versionSchema,
+  }).strict(),
 ]);
 
 export type FrameMessage = z.infer<typeof frameMessageSchema>;

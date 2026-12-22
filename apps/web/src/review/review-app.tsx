@@ -1,5 +1,6 @@
 import {
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -43,6 +44,7 @@ import {Dialog} from "@base-ui/react/dialog";
 import {Popover} from "@base-ui/react/popover";
 import {Tooltip} from "@base-ui/react/tooltip";
 
+import {isComposing, useComposing} from "@/components/comments/composer-presence";
 import {setDraftPrincipal} from "@/components/comments/comment-drafts";
 import {useCommentPoll} from "@/components/comments/comment-poll";
 import {
@@ -50,6 +52,7 @@ import {
   ApiError,
   type AccessContext,
   type ArtifactDetails,
+  type ArtifactState,
   type ArtifactVersion,
   type Project,
   type Session,
@@ -83,6 +86,8 @@ import {ReviewShareControl} from "./review-share.tsx";
 import {AgentLogos} from "./review-share-agent.tsx";
 import {useSelectionEditor} from "./review-selection.tsx";
 import {ReviewKeyboardShortcuts, SingleKeyShortcuts, useReviewShortcuts} from "./review-shortcuts.tsx";
+import {PageSaveDialog} from "./page-save-dialog.tsx";
+import {usePageSave} from "./use-page-save.ts";
 import {phoneScreen, useReviewPanels} from "./use-review-panels.ts";
 import {useReviewResizablePanel} from "./use-review-resizable-panel.ts";
 import {useWebmcp, type WebmcpBindings} from "./webmcp.tsx";
@@ -112,6 +117,8 @@ export function ReviewApp() {
   }, [session]);
   const accessContextRef = useRef<AccessContext | null>(null);
   const bootstrapInFlightRef = useRef(false);
+  const pageInUseRef = useRef<() => boolean>(() => false);
+  const [signInNeeded, setSignInNeeded] = useState(false);
   const [projects, setProjects] = useState<readonly Project[]>([]);
   const [sessionState, setSessionState] = useState<
     "loading" | "ready" | "unauthenticated"
@@ -172,9 +179,27 @@ export function ReviewApp() {
     }
   }, [inSettings]);
 
+  // Unlike `bootstrap`, this keeps Review and the page in it on screen.
+  const renewSession = useCallback(async (): Promise<void> => {
+    if (accessContextRef.current?.accessMode !== "local_owner") {
+      setSignInNeeded(true);
+      return;
+    }
+    try {
+      await api.localOwnerSession();
+    } catch {
+      // The request that found the expiry already reports it.
+    }
+  }, []);
+
   useEffect(() => {
     void bootstrap();
     const expire = (): void => {
+      // Closing a page that saves itself would discard its unsaved changes.
+      if (pageInUseRef.current()) {
+        void renewSession();
+        return;
+      }
       if (accessContextRef.current?.accessMode === "local_owner") {
         void bootstrap();
         return;
@@ -184,7 +209,27 @@ export function ReviewApp() {
     };
     window.addEventListener("artifact-session-expired", expire);
     return () => window.removeEventListener("artifact-session-expired", expire);
-  }, [bootstrap]);
+  }, [bootstrap, renewSession]);
+
+  // Signing in happens in another tab, so look again when this one returns.
+  const principalId = session?.principal.id;
+  useEffect(() => {
+    if (!signInNeeded) return undefined;
+    const check = async (): Promise<void> => {
+      if (document.hidden) return;
+      try {
+        const current = await api.session();
+        setSignInNeeded(false);
+        // Another person's session must not act for the one this page was opened by.
+        if (current.principal.id !== principalId) void bootstrap();
+      } catch {
+        // Still signed out; the notice stays.
+      }
+    };
+    const onVisible = (): void => void check();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [bootstrap, principalId, signInNeeded]);
 
   useEffect(() => {
     document.documentElement.dataset["reviewTheme"] = theme;
@@ -288,8 +333,11 @@ export function ReviewApp() {
     <ArtifactReview
       onCreateProject={createProject}
       onThemeChange={() => setTheme((current) => current === "moon" ? "dawn" : "moon")}
+      pageInUseRef={pageInUseRef}
       projects={projects}
+      renewSession={renewSession}
       session={session}
+      signInNeeded={signInNeeded}
       theme={theme}
     />
   );
@@ -298,14 +346,20 @@ export function ReviewApp() {
 function ArtifactReview({
   onCreateProject,
   onThemeChange,
+  pageInUseRef,
   projects,
+  renewSession,
   session,
+  signInNeeded,
   theme,
 }: {
   readonly onCreateProject: (name: string) => Promise<Project>;
   readonly onThemeChange: () => void;
+  readonly pageInUseRef: RefObject<() => boolean>;
   readonly projects: readonly Project[];
+  readonly renewSession: () => Promise<void>;
   readonly session: Session;
+  readonly signInNeeded: boolean;
   readonly theme: ReviewTheme;
 }) {
   const initialLocation = useMemo(readReviewLocation, []);
@@ -771,6 +825,59 @@ function ArtifactReview({
     setVersions(history);
     updateArtifact(latest.artifact);
   };
+  // The page is already showing what it saved, so Review moves to the new
+  // version around it instead of loading it again.
+  const followSavedPage = async (state: ArtifactState, follow: () => boolean): Promise<void> => {
+    const {artifact, version} = state;
+    const [latest, history] = await Promise.all([
+      api.artifact(artifact.projectId, artifact.id),
+      api.versions(artifact.projectId, artifact.id),
+    ]);
+    // Someone may already have published after this save.
+    const saved = latest.current.version.id === version.id
+      ? latest.current
+      : await api.version(artifact.projectId, artifact.id, version.id);
+    const move = (): void => {
+      if (activeArtifact.current !== artifact.id) return;
+      setDetails(latest);
+      setVersions(history);
+      updateArtifact(latest.artifact);
+      if (!follow()) return;
+      setSelectedVersion(saved);
+      setSelectedVersionId(version.id);
+    };
+    // A comment belongs to the version it was started on, so let it finish there.
+    if (isComposing()) waitingMove.current = move;
+    else {
+      waitingMove.current = null;
+      move();
+    }
+  };
+  const waitingMove = useRef<(() => void) | null>(null);
+  const composing = useComposing();
+  useEffect(() => {
+    if (composing) return;
+    waitingMove.current?.();
+    waitingMove.current = null;
+  }, [composing]);
+  const pageSave = usePageSave({
+    canManage: canManageArtifacts,
+    currentVersionId: selectedVersion === null ? null : details?.artifact.currentVersionId ?? null,
+    onSaved: followSavedPage,
+    principalId: session.principal.id,
+    projectId,
+    renewSession,
+    target: {
+      artifactId: selectedArtifactId,
+      path: selectedPath === selectedVersion?.manifest.entryPath ? null : selectedPath,
+      versionId: selectedVersionId,
+    },
+  });
+  const {inUse: pageInUse} = pageSave;
+  useEffect(() => {
+    pageInUseRef.current = pageInUse;
+    return () => { pageInUseRef.current = () => false; };
+  }, [pageInUse, pageInUseRef]);
   const transferOwnership = async (ownerPrincipalId: string): Promise<void> => {
     if (details === null) return;
     const {artifact} = details;
@@ -1631,6 +1738,26 @@ function ArtifactReview({
             {detailError === null || selectedVersion === null ? null : (
               <div className="as-preview-error" role="alert">{detailError.message}</div>
             )}
+            {signInNeeded ? (
+              <div className="as-preview-notice" role="alert">
+                <span>Your session expired. Sign in, then return to this tab. Unsaved changes on the page are still here.</span>
+                <a
+                  className="as-button as-button--primary"
+                  href={`/auth/login?returnTo=${encodeURIComponent("/review")}`}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Sign in
+                </a>
+              </div>
+            ) : pageSave.reload === null ? null : (
+              <div className="as-preview-notice" role="status">
+                <span>Someone updated this page while you had it open. Your changes are saved.</span>
+                <button className="as-button as-button--primary" onClick={pageSave.reload} type="button">
+                  Show the updated page
+                </button>
+              </div>
+            )}
             {selectedArtifactId === null ? (
               <PreviewWelcome />
             ) : detailLoading && details === null ? (
@@ -1664,12 +1791,14 @@ function ArtifactReview({
               />
             ) : (
               <ReviewPreview
+                key={pageSave.pageId}
                 annotateModeActive={htmlAnnotateModeActive}
                 annotations={comments.annotations}
                 artifactId={selectedArtifactId}
                 artifactName={details?.artifact.name ?? selectedItem?.artifact.name ?? "Artifact"}
                 isLight={theme === "dawn"}
                 onOpenRawArtifact={() => void openRawArtifact()}
+                onPageRequest={pageSave.onPageRequest}
                 markdownSourceView={markdownSourceView}
                 onMarkdownSourceViewChange={setMarkdownSourceView}
                 onSelectPath={selectManifestPath}
@@ -1708,6 +1837,7 @@ function ArtifactReview({
                 opening={opening}
                 projectId={projectId}
                 readOnly={!canComment}
+                renderedVersionId={pageSave.renderedVersionId ?? ""}
                 selectedThreadId={comments.selectedThreadId}
                 selectedPath={selectedPath}
                 version={selectedVersion}
@@ -1840,6 +1970,7 @@ function ArtifactReview({
                   onTagsChange={changeTags}
                   onTombstone={tombstoneArtifact}
                   onTransferOwner={transferOwnership}
+                  onTurnOffPageSaving={pageSave.turnOff}
                   version={selectedVersion}
                   viewer={session.principal}
                 />
@@ -1910,6 +2041,7 @@ function ArtifactReview({
     <SingleKeyShortcuts value={shortcuts.enabled}>
       <Tooltip.Provider delay={480} timeout={420}>
         <ReviewKeyboardShortcuts shortcuts={shortcuts} />
+        <PageSaveDialog onAnswer={pageSave.answer} open={pageSave.asking} />
         {workspace}
       </Tooltip.Provider>
     </SingleKeyShortcuts>

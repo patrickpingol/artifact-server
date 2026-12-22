@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { sha256Hex } from "../lib/sha256.ts";
+
 const accessSettingSchema = z.enum(["account_required", "public_link", "restricted"]);
 const reviewModeSchema = z.enum(["annotate", "interact"]);
 const membershipRoleSchema = z.enum(["administrator", "member"]);
@@ -395,6 +397,24 @@ const linkedPublicationSchema = z.object({
 
 export type LinkedPublication = z.infer<typeof linkedPublicationSchema>;
 
+const createdUploadSchema = z.object({
+  files: z.tuple([z.object({ uploadUrl: z.url() })]),
+  uploadId: z.string(),
+});
+
+const uploadedFileSchema = z.object({ uploadId: z.string() });
+
+/** One HTML file to publish as the next version of a one-file artifact. */
+export interface HtmlVersionDraft {
+  readonly artifactId: string;
+  readonly entry: ManifestEntry;
+  readonly expectedCurrentVersionId: string;
+  readonly html: string;
+  readonly idempotencyKey: string;
+  readonly projectId: string;
+  readonly routingMode: "static" | "spa";
+}
+
 const actionSchema: z.ZodType<ArtifactAction> = z.object({
   action: z.enum([
     "capture",
@@ -783,16 +803,23 @@ function mutationHeaders(idempotencyKey?: string): Headers {
   return headers;
 }
 
+/**
+ * What an expired session does. Announcing it replaces Review with the sign-in
+ * gate, which would discard a page's unsaved changes, so a page save only throws.
+ */
+type SessionExpiry = "announce" | "throw";
+
 async function request<T>(
   schema: z.ZodType<T>,
   path: string,
   init?: RequestInit,
+  expiry: SessionExpiry = "announce",
 ): Promise<T> {
   const response = await fetch(path, {
     ...init,
     credentials: "same-origin",
   });
-  notifySessionExpiry(response);
+  if (expiry === "announce") notifySessionExpiry(response);
   if (!response.ok) throw await parseFailure(response);
   if (noContentStatuses.has(response.status)) {
     throw new ApiError(
@@ -812,9 +839,12 @@ async function request<T>(
   return parsed.data;
 }
 
-async function requestText(path: string): Promise<string> {
+async function requestText(
+  path: string,
+  expiry: SessionExpiry = "announce",
+): Promise<string> {
   const response = await fetch(path, { credentials: "same-origin" });
-  notifySessionExpiry(response);
+  if (expiry === "announce") notifySessionExpiry(response);
   if (!response.ok) throw await parseFailure(response);
   return await response.text();
 }
@@ -867,7 +897,53 @@ function notifySessionExpiry(response: Response): void {
   }
 }
 
+/** Publish through the staged upload API with the browser session. */
+async function publishHtmlVersion(draft: HtmlVersionDraft): Promise<ArtifactState> {
+  const bytes = new TextEncoder().encode(draft.html);
+  const upload = await request(createdUploadSchema, "/api/v1/uploads", {
+    body: JSON.stringify({
+      entryPath: draft.entry.path,
+      files: [{
+        mediaType: draft.entry.mediaType,
+        path: draft.entry.path,
+        sha256: await sha256Hex(bytes),
+        size: bytes.byteLength,
+      }],
+      projectId: draft.projectId,
+      routingMode: draft.routingMode,
+    }),
+    headers: mutationHeaders(),
+    method: "POST",
+  }, "throw");
+  // A proxy can hand out another origin; the session cookie belongs to this one.
+  const uploadUrl = new URL(upload.files[0].uploadUrl);
+  const uploadHeaders = mutationHeaders();
+  uploadHeaders.set("Content-Type", draft.entry.mediaType);
+  await request(uploadedFileSchema, `${uploadUrl.pathname}${uploadUrl.search}`, {
+    body: bytes,
+    headers: uploadHeaders,
+    method: "PUT",
+  }, "throw");
+  return await request(
+    artifactStateSchema,
+    `/api/v1/uploads/${encodeURIComponent(upload.uploadId)}/commit?${projectQuery(draft.projectId)}`,
+    {
+      body: JSON.stringify({
+        target: {
+          artifactId: draft.artifactId,
+          expectedCurrentVersionId: draft.expectedCurrentVersionId,
+          kind: "new_version",
+        },
+      }),
+      headers: mutationHeaders(draft.idempotencyKey),
+      method: "POST",
+    },
+    "throw",
+  );
+}
+
 export const api = {
+  publishHtmlVersion,
   accessContext: () => request(accessContextSchema, "/auth/context"),
   localOwnerSession: () => requestNoContent("/auth/local-owner", {
     method: "POST",
@@ -970,9 +1046,11 @@ export const api = {
     if (search.trim() !== "") query.set("search", search.trim());
     return request(artifactPageSchema, `/api/v1/artifacts?${query}`);
   },
-  artifact: (projectId: string, artifactId: string) => request(
+  artifact: (projectId: string, artifactId: string, expiry?: SessionExpiry) => request(
     artifactDetailsSchema,
     `/api/v1/artifacts/${encodeURIComponent(artifactId)}?${projectQuery(projectId)}`,
+    undefined,
+    expiry,
   ),
   versions: (projectId: string, artifactId: string) => request(
     z.object({
@@ -1160,13 +1238,14 @@ export const api = {
     artifactId: string,
     versionId: string,
     path: string,
+    expiry?: SessionExpiry,
   ) => requestText(versionAssetUrl(
     "file",
     projectId,
     artifactId,
     versionId,
     path,
-  )),
+  ), expiry),
   versionFileUrl: (
     projectId: string,
     artifactId: string,

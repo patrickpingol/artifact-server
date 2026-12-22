@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 
 import { api } from "@/api/client";
 import {formatBytes} from "@/lib/presentation";
+import type {PageRequest, PageResult} from "@/review-frame/page-protocol";
 import {
   frameMessageSchema,
   reviewProtocolVersion,
@@ -84,6 +85,7 @@ export function ReviewDocumentFrame({
   bindings,
   linkRelay = false,
   onOpenLink,
+  onPageRequest,
   previewDocument,
   suspended = false,
   title,
@@ -91,6 +93,8 @@ export function ReviewDocumentFrame({
   readonly bindings: ReviewFrameBindings;
   readonly linkRelay?: boolean;
   readonly onOpenLink?: (link: ReviewLink) => void;
+  /** Answers an authored page that asks to load, save or remember its data. */
+  readonly onPageRequest?: ((request: PageRequest) => Promise<PageResult>) | undefined;
   readonly previewDocument: PreviewDocument | null;
   readonly suspended?: boolean;
   readonly title: string;
@@ -144,6 +148,22 @@ export function ReviewDocumentFrame({
         if (linkRelay && !suspended) onOpenLink?.(message.link);
         return;
       }
+      if (message.type === "as-review-page-request") {
+        // Annotating or read-only review never drops a change already made.
+        if (linkRelay || onPageRequest === undefined || !initialisedRef.current) return;
+        const {id} = message.request;
+        void onPageRequest(message.request)
+          .catch((cause: unknown): PageResult => ({
+            message: cause instanceof Error ? cause.message : "The page could not be saved.",
+            status: "failed",
+          }))
+          .then((result) => postToFrame({
+            reply: {id, result, type: "artifact-page-reply", v: reviewProtocolVersion},
+            type: "as-review-page-reply",
+            v: reviewProtocolVersion,
+          }));
+        return;
+      }
       if (readOnly || suspended || entryPath === null || !initialisedRef.current) return;
       if (message.type === "as-review-annotate-mode-request") {
         onAnnotateModeChange(message.active);
@@ -166,6 +186,7 @@ export function ReviewDocumentFrame({
     linkRelay,
     onAnnotateModeChange,
     onOpenLink,
+    onPageRequest,
     onSelectAnnotation,
     onSelectionChange,
     onUnanchoredChange,
